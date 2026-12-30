@@ -34,6 +34,8 @@ class Finding:
     parts: tuple[str, ...] = ()
     nets: tuple[str, ...] = ()
     place: Place | None = None
+    evidence: str = ""
+    """Where the limit comes from, for example a datasheet with its page."""
 
     @property
     def fingerprint(self) -> str:
@@ -50,6 +52,7 @@ class Problem:
     at: tuple[Pin | Part | Net, ...]
     fix: str = ""
     severity: Severity | None = None
+    evidence: str = ""
 
     def finding(self, rule: str, severity: Severity) -> Finding:
         parts: dict[str, None] = {}
@@ -75,4 +78,5 @@ class Problem:
             tuple(parts),
             tuple(nets),
             place,
+            self.evidence,
         )

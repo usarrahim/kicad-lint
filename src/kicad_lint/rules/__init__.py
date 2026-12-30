@@ -55,5 +55,5 @@ def rule(id: str, title: str, severity: Severity) -> Callable[[Check], Check]:
     return register
 
 
-for _module in ("supplies", "signals", "discretes", "converters", "chips"):
+for _module in ("supplies", "signals", "discretes", "converters", "limits", "chips"):
     import_module(f"{__name__}.{_module}")

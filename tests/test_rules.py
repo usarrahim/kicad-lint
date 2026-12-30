@@ -18,21 +18,30 @@ C2 22uF +3V3 GND
 # A microcontroller that needs nothing else.
 MCU = SUPPLY + "U2 MCU_ST:STM32G030F6 VDD=+3V3 VSS=GND {}\n"
 SENSOR = "VDD=+3V3 GND=GND"
-BUCK = """
+
+
+def buck(chip: str, pins: str = "", above: str = "100k", below: str = "13.3k") -> str:
+    """A step-down converter from 12 V to 5 V. The divider fits a reference of 0.6 V."""
+    return f"""
 J1 Conn_01x02 1=+12V 2=GND
-U1 {} VIN=+12V GND=GND SW=$sw FB=$fb {}
+U1 {chip} VIN=+12V GND=GND SW=$sw FB=$fb {pins}
 C1 10uF/25V +12V GND
 L1 10uH $sw +5V
 C2 47uF +5V GND
-R1 52.3k +5V $fb
-R2 10k $fb GND
+R1 {above} +5V $fb
+R2 {below} $fb GND
 """
+
+
 ESP32 = SUPPLY + (
     "U2 RF_Module:ESP32-WROOM-32E VDD=+3V3 GND=GND EN={} IO0=$boot IO12={} IO34={} SD2=!sd2"
     " IO13= IO14= IO25= IO26= IO27=\n"
     "R9 10k +3V3 $boot\nSW9 BOOT $boot GND\n"
 )
 ESP32_ENABLE = "R8 10k +3V3 EN\nC8 1uF EN GND\n"
+
+
+BUCK = buck("TPS54202", "BOOT=$boot") + "C3 100nF $boot $sw"
 
 
 def esp32(en: str = "EN", io12: str = "", io34: str = "", sd2: str = "") -> str:
@@ -206,21 +215,54 @@ CASES: dict[str, tuple[str, str, str, str]] = {
     "bootstrap-capacitor": (
         "error",
         "U1 pin 5 (BOOT) has no capacitor to U1 pin 3 (SW).",
-        BUCK.format("TPS54202", "BOOT="),
-        BUCK.format("TPS54202", "BOOT=$boot") + "C3 100nF $boot $sw",
+        buck("TPS54202", "BOOT="),
+        BUCK,
     ),
     "missing-inductor": (
         "error",
         "U1 pin 3 (SW) is a switch output, but no inductor is connected to it.",
-        BUCK.format("TPS54202", "BOOT=$boot").replace("L1 10uH $sw +5V", "R3 0 $sw +5V")
-        + "C3 100nF $boot $sw",
-        BUCK.format("TPS54202", "BOOT=$boot") + "C3 100nF $boot $sw",
+        BUCK.replace("L1 10uH $sw +5V", "R3 0 $sw +5V"),
+        BUCK,
     ),
     "catch-diode": (
         "error",
         "No diode at U1 pin 3 (SW).",
-        BUCK.format("LM2596S-ADJ", ""),
-        BUCK.format("LM2596S-ADJ", "") + "D1 SS34 GND $sw",
+        buck("LM2596S-ADJ", above="3.09k", below="1k"),
+        buck("LM2596S-ADJ", above="3.09k", below="1k") + "D1 SS34 GND $sw",
+    ),
+    "supply-voltage": (
+        "error",
+        "U2 (W25Q32JVSS) gets 5 V at VCC, but the absolute maximum is 4.6 V.",
+        SUPPLY + "U2 W25Q32JVSS VCC=+5V GND=GND",
+        SUPPLY + "U2 W25Q32JVSS VCC=+3V3 GND=GND",
+    ),
+    "feedback-divider": (
+        "error",
+        "U1 (TPS54202) is set to 3.71 V by its feedback resistors, but the rail is called +5V.",
+        buck("TPS54202", "BOOT=$boot", above="52.3k", below="10k") + "C3 100nF $boot $sw",
+        BUCK,
+    ),
+    "regulator-headroom": (
+        "warning",
+        "U1 (AMS1117-3.3) should make 3.3 V, but its input gets 4.2 V. It needs 4.6 V",
+        SUPPLY.replace("+5V", "+4.2V"),
+        SUPPLY,
+    ),
+    "pin-voltage": (
+        "warning",
+        "U3 (MCP4725): SDA and SCL are pulled up to +5V (5 V), but the absolute maximum there is "
+        "3.6 V.",
+        MCU.format("PB6=SCL PB7=SDA") + f"U3 MCP4725 {SENSOR} SDA=SDA SCL=SCL\n"
+        "R1 4.7k +5V SDA\nR2 4.7k +5V SCL",
+        MCU.format("PB6=SCL PB7=SDA") + f"U3 MCP4725 {SENSOR} SDA=SDA SCL=SCL\n"
+        "R1 4.7k +3V3 SDA\nR2 4.7k +3V3 SCL",
+    ),
+    "logic-level": (
+        "warning",
+        "U3 pin 4 (ECHO) of the HC-SR04 goes up to 5 V, but U2 pin 6 (IO34) takes at most 3.6 V.",
+        esp32(io34="ECHO") + "U3 HC-SR04 VCC=+5V GND=GND TRIG= ECHO=ECHO",
+        esp32(io34="$x") + "U3 HC-SR04 VCC=+5V GND=GND TRIG= ECHO=ECHO\n"
+        "R1 1k ECHO $x\nR2 2k $x GND",
     ),
     "usb-c-cc": (
         "error",
@@ -504,14 +546,14 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "capacitor behind a small resistor",
         None,
         "",
-        BUCK.format("TPS54202", "BOOT=$boot") + "R3 10 $boot $b\nC3 100nF $b $sw",
+        buck("TPS54202", "BOOT=$boot") + "R3 10 $boot $b\nC3 100nF $b $sw",
     ),
     (
         "catch-diode",
         "converter with two switches inside",
         None,
         "",
-        BUCK.format("TPS54302", "BOOT=$boot") + "C3 100nF $boot $sw",
+        BUCK.replace("TPS54202", "TPS54302"),
     ),
     (
         "usb-c-cc",
@@ -547,6 +589,128 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         None,
         "",
         USB_C.format("CC1", "CC2") + "U2 CH224K VDD=+5V GND=GND CC1=CC1 CC2=CC2",
+    ),
+    (
+        "supply-voltage",
+        "5 V from a USB connector",
+        "error",
+        "U2 (W25Q32JV) gets 5 V from USB at VCC, but the absolute maximum is 4.6 V.",
+        "J1 USB_B_Micro VBUS=VCC D+= D-= GND=GND\nU2 W25Q32JV VCC=VCC GND=GND\nC1 1uF VCC GND",
+    ),
+    (
+        "supply-voltage",
+        "equal parts give one finding",
+        "warning",
+        "D1, D2 and D3 (WS2812B) get 3.3 V at VDD, but at least 3.5 V is needed.",
+        SUPPLY + "".join(f"D{i} LED:WS2812B VDD=+3V3 VSS=GND DIN= DOUT=\n" for i in (1, 2, 3)),
+    ),
+    (
+        "supply-voltage",
+        "between a positive and a negative supply",
+        "error",
+        "U2 (TLV9061) gets 6.6 V in total at V+, but the absolute maximum is 6 V.",
+        SUPPLY + "U2 TLV9061 V+=+3V3 V-=-3V3 OUT=A IN=B",
+    ),
+    (
+        "supply-voltage",
+        "pin that names the voltage",
+        None,
+        "",
+        SUPPLY + "U2 MCU:ESP32-S3-WROOM-1 5V=+5V GND=GND",
+    ),
+    (
+        "supply-voltage",
+        "ready-made board with its own regulator",
+        None,
+        "",
+        SUPPLY + "U2 Modules:Flash_Breakout_W25Q32JV VCC=+5V GND=GND",
+    ),
+    (
+        "supply-voltage",
+        "cell of unknown charge is no exact voltage",
+        None,
+        "",
+        "BT1 LiPo +BATT GND\nU1 MCP73831-2-OT VDD=+5V VSS=GND VBAT=+BATT STAT=\n"
+        "D1 LED:WS2812B VDD=+BATT VSS=GND DIN= DOUT=",
+    ),
+    (
+        "feedback-divider",
+        "a little off",
+        "warning",
+        "U1 (TPS54202) is set to 4.47 V",
+        buck("TPS54202", "BOOT=$boot", above="65k", below="10k") + "C3 100nF $boot $sw",
+    ),
+    (
+        "feedback-divider",
+        "two resistors in series",
+        None,
+        "",
+        BUCK.replace("R1 100k +5V $fb", "R1 50k +5V $m\nR5 50k $m $fb"),
+    ),
+    (
+        "feedback-divider",
+        "divider at a fixed version",
+        "error",
+        "U1 (LM2596S-5.0) is the fixed 5 V version set to 15 V by its feedback resistors",
+        buck("LM2596S-5.0", above="2k", below="1k") + "D1 SS34 GND $sw",
+    ),
+    (
+        "feedback-divider",
+        "reference between output and ADJ",
+        "error",
+        "U1 (LM317) is set to 5.21 V by its feedback resistors, but the rail is called +3V3.",
+        "J1 Conn_01x02 1=+12V 2=GND\nU1 LM317 VI=+12V VO=+3V3 ADJ=$adj\nC1 1uF +12V GND\n"
+        "C2 1uF +3V3 GND\nR1 240 +3V3 $adj\nR2 760 $adj GND",
+    ),
+    (
+        "regulator-headroom",
+        "input below the output",
+        "error",
+        "U1 (AMS1117-3.3) should make 3.3 V, but its input gets 2.5 V.",
+        SUPPLY.replace("+5V", "+2.5V"),
+    ),
+    (
+        "pin-voltage",
+        "tied to a higher rail",
+        "error",
+        "U3 (MCP4725): SCL is tied to +5V (5 V), but the absolute maximum there is 3.6 V.",
+        SUPPLY + f"U3 MCP4725 {SENSOR} SCL=+5V",
+    ),
+    (
+        "pin-voltage",
+        "divider",
+        None,
+        "",
+        SUPPLY + f"U3 MCP4725 {SENSOR} SCL=$x\nR1 10k +5V $x\nR2 10k $x GND",
+    ),
+    (
+        "pin-voltage",
+        "clamped by a Zener diode",
+        None,
+        "",
+        SUPPLY + f"U3 MCP4725 {SENSOR} SCL=$x\nR1 4.7k +5V $x\nD1 BZX84C3V3 GND $x",
+    ),
+    (
+        "logic-level",
+        "too low for the next input",
+        "info",
+        "U3 (SN74HC595) runs from 5 V and needs 3.5 V at SER and SRCLK to read a one, but U2 "
+        "gives 3.3 V.",
+        MCU.format("PA5=CLK PA7=DATA") + "U3 SN74HC595 VCC=+5V GND=GND SER=DATA SRCLK=CLK",
+    ),
+    (
+        "logic-level",
+        "input made for lower levels",
+        None,
+        "",
+        MCU.format("PA5=CLK PA7=DATA") + "U3 SN74HCT595 VCC=+5V GND=GND SER=DATA SRCLK=CLK",
+    ),
+    (
+        "logic-level",
+        "open drain output",
+        None,
+        "",
+        esp32(io34="X") + "U3 74LVC1G07 VCC=+5V GND=GND A= Y:output=X\nR1 10k +3V3 X",
     ),
     (
         "crystal-capacitors",

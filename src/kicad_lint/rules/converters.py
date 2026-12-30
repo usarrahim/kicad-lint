@@ -10,6 +10,7 @@ from ..finding import Problem
 from ..kinds import Kind
 from ..model import Pin
 from ..names import clean
+from ..parts import data_for
 from . import ERROR, rule
 
 _BOOT = re.compile(r"BST|BOOT|BS|CB|CBOOT|VBST|BOOST|BTST|C_?BST|VBOOT|BOOT_?1")
@@ -76,32 +77,22 @@ def _is_magnetic(circuit: Circuit, pin: Pin) -> bool:
     return circuit.kind(pin.part) in kinds or pin.part.ref.startswith("L") or two_pins
 
 
-# Converters with one transistor inside. They need a diode that carries the current when it is off.
-_ONE_SWITCH = re.compile(
-    r"^(?:LM257[4-7]|LM259[4-9]|LM267\d|LM258[578]|LMR140\d\d|LMR160\d\d|TPS543[01]|TPS5433[12]"
-    r"|TPS54[12][46]0|TPS543[46][01]|TPS545[46][01]|TPS6104[01]|XL1509|XL2596|XL40[01][156]|XL7015"
-    r"|XL60[01]9|MC3[34]063|MP1584|MP2359|LT1076|LT1376|MT3608|SX1308|SDB628|B628|FP6293)(?!\d)",
-    re.IGNORECASE,
-)
-
-
 @rule("catch-diode", "Converter without its diode", ERROR)
 def catch_diode(circuit: Circuit) -> Iterator[Problem]:
     """A converter with a single switch inside needs a diode at the switch pin."""
     for regulator in circuit.regulators:
-        part = regulator.part
-        if not any(_ONE_SWITCH.match(clean(t)) for t in (part.value, part.symbol_name)):
+        part, switch = regulator.part, regulator.switch
+        data = data_for(part)
+        if data is None or data.diode is None or switch is None or circuit.is_open(switch):
             continue
-        if regulator.switch is None or circuit.is_open(regulator.switch):
-            continue
-        net = regulator.switch.net
         if not any(
             circuit.kind(pin.part) in (Kind.DIODE, Kind.ZENER, Kind.TVS, Kind.TRANSISTOR)
-            for member in circuit.tied(net)
+            for member in circuit.tied(switch.net)
             for pin in circuit.pins(member)
         ):
             yield Problem(
-                f"No diode at {regulator.switch.label}. {part.value} has no second switch inside.",
-                (regulator.switch,),
+                f"No diode at {switch.label}. The {part.value} has only one switch inside.",
+                (switch,),
                 fix="Add the Schottky diode from the datasheet.",
+                evidence=data.source(data.diode),
             )
