@@ -1,0 +1,620 @@
+"""One wrong and one right circuit for every rule, and special cases that caused false alarms."""
+
+from __future__ import annotations
+
+import pytest
+
+from circuits import circuit
+from kicad_lint.finding import Finding
+from kicad_lint.rules import RULES
+
+# A 5 V connector and a 3.3 V regulator with its capacitors.
+SUPPLY = """
+J1 Conn_01x02 1=+5V 2=GND
+U1 AMS1117-3.3 GND=GND VO=+3V3 VI=+5V
+C1 10uF +5V GND
+C2 22uF +3V3 GND
+"""
+# A microcontroller that needs nothing else.
+MCU = SUPPLY + "U2 MCU_ST:STM32G030F6 VDD=+3V3 VSS=GND {}\n"
+SENSOR = "VDD=+3V3 GND=GND"
+BUCK = """
+J1 Conn_01x02 1=+12V 2=GND
+U1 {} VIN=+12V GND=GND SW=$sw FB=$fb {}
+C1 10uF/25V +12V GND
+L1 10uH $sw +5V
+C2 47uF +5V GND
+R1 52.3k +5V $fb
+R2 10k $fb GND
+"""
+ESP32 = SUPPLY + (
+    "U2 RF_Module:ESP32-WROOM-32E VDD=+3V3 GND=GND EN={} IO0=$boot IO12={} IO34={} SD2=!sd2"
+    " IO13= IO14= IO25= IO26= IO27=\n"
+    "R9 10k +3V3 $boot\nSW9 BOOT $boot GND\n"
+)
+ESP32_ENABLE = "R8 10k +3V3 EN\nC8 1uF EN GND\n"
+
+
+def esp32(en: str = "EN", io12: str = "", io34: str = "", sd2: str = "") -> str:
+    return ESP32.format(en, io12, io34).replace("!sd2", sd2) + ESP32_ENABLE
+
+
+def stm32(name: str, pins: str) -> str:
+    return SUPPLY + f"U2 MCU_ST:{name} VDD=+3V3 VSS=GND {pins}\n"
+
+
+def rp2040(testen: str = "GND", plus: str = "$dp", extra: str = "") -> str:
+    return (
+        SUPPLY
+        + f"U2 MCU_RaspberryPi:RP2040 IOVDD=+3V3 GND=GND TESTEN={testen} USB_DP={plus} USB_DM=$dm"
+        " GPIO0..GPIO29= QSPI0..QSPI15=\n"
+        "R3 27 $dp D+\nR4 27 $dm D-\nJ2 USB_B_Micro VBUS=+5V D+=D+ D-=D- GND=GND\n" + extra
+    )
+
+
+# rule: (severity, text in the message, wrong circuit, right circuit)
+CASES: dict[str, tuple[str, str, str, str]] = {
+    "no-supply": (
+        "error",
+        "Nothing feeds +3.3V, the supply of U2. There is also +3V3, which has a source.",
+        SUPPLY + "U2 SHT31 VDD=+3.3V VSS=GND\nC3 100nF +3.3V GND",
+        SUPPLY + "U2 SHT31 VDD=+3V3 VSS=GND\nC3 100nF +3V3 GND",
+    ),
+    "shorted-rails": (
+        "error",
+        "+3V3 and +5V are the same net.",
+        SUPPLY.replace("+5V", "+3V3|+5V") + "R1 10k +3V3 GND",
+        SUPPLY + "R1 10k +3V3 GND",
+    ),
+    "swapped-supply": (
+        "error",
+        "U2 pin 2 (VSS) is a ground pin, but it is on +3V3.",
+        SUPPLY + "U2 SHT31 VDD=+3V3 VSS=+3V3",
+        SUPPLY + "U2 SHT31 VDD=+3V3 VSS=GND",
+    ),
+    "regulator-voltage": (
+        "error",
+        "U1 (AMS1117-5.0) gives 5 V, but feeds +3V3.",
+        SUPPLY.replace("AMS1117-3.3", "AMS1117-5.0"),
+        SUPPLY,
+    ),
+    "regulator-capacitors": (
+        "error",
+        "No capacitor at the output of U1 (AMS1117-3.3).",
+        SUPPLY.replace("C2 22uF +3V3 GND", "R1 1k +3V3 GND"),
+        SUPPLY,
+    ),
+    "missing-decoupling": (
+        "warning",
+        "No capacitor on VDDA, the supply of U2.",
+        SUPPLY + "U2 ADS1115 VDD=VDDA GND=GND\nR1 10 +3V3 VDDA",
+        SUPPLY + "U2 ADS1115 VDD=VDDA GND=GND\nR1 10 +3V3 VDDA\nC3 100nF VDDA GND",
+    ),
+    "split-ground": (
+        "error",
+        "AGND and GND are never connected, but U2 uses both.",
+        SUPPLY + "U2 ADS1256 DVDD=+3V3 AGND=AGND DGND=GND",
+        SUPPLY + "U2 ADS1256 DVDD=+3V3 AGND=AGND DGND=GND\nNT1 tie AGND GND",
+    ),
+    "wrong-rail": (
+        "error",
+        "U2 pin 1 (3V3) is meant for 3.3 V, but it is on +5V (5 V).",
+        SUPPLY + "U2 RF_Module:ESP-01 3V3=+5V GND=GND",
+        SUPPLY + "U2 RF_Module:ESP-01 3V3=+3V3 GND=GND",
+    ),
+    "i2c-pull-up": (
+        "warning",
+        "SDA and SCL between U2, U3 and U4 have no pull-up.",
+        MCU.format("PB6=SCL PB7=SDA")
+        + f"U3 SHT31 {SENSOR} SDA=SDA SCL=SCL\nU4 BMP280 {SENSOR} SDA=SDA SCL=SCL",
+        MCU.format("PB6=SCL PB7=SDA")
+        + f"U3 SHT31 {SENSOR} SDA=SDA SCL=SCL\nR1 4.7k +3V3 SDA\nR2 4.7k +3V3 SCL",
+    ),
+    "swapped-lines": (
+        "error",
+        "SDA and SCL are swapped between U3 and U4.",
+        SUPPLY + f"U3 SHT31 {SENSOR} SDA=A SCL=B\nU4 BMP280 {SENSOR} SDA=B SCL=A\n"
+        "R1 4.7k +3V3 A\nR2 4.7k +3V3 B",
+        SUPPLY + f"U3 SHT31 {SENSOR} SDA=A SCL=B\nU4 BMP280 {SENSOR} SDA=A SCL=B\n"
+        "R1 4.7k +3V3 A\nR2 4.7k +3V3 B",
+    ),
+    "swapped-label": (
+        "error",
+        "I2C1_SDA goes to U3 pin 4 (SCL), which is the SCL pin.",
+        MCU.format("PB6=I2C1_SDA") + f"U3 SHT31 {SENSOR} SDA= SCL=I2C1_SDA\nR1 4.7k +3V3 I2C1_SDA",
+        MCU.format("PB6=I2C1_SDA") + f"U3 SHT31 {SENSOR} SDA=I2C1_SDA SCL=\nR1 4.7k +3V3 I2C1_SDA",
+    ),
+    "i2c-address": (
+        "error",
+        "U3 and U4 (TMP102) are on the same I²C bus with the same address pins.",
+        SUPPLY + f"U3 TMP102 {SENSOR} SDA=SDA SCL=SCL ADD0=GND\n"
+        f"U4 TMP102 {SENSOR} SDA=SDA SCL=SCL ADD0=GND\nR1 4.7k +3V3 SDA\nR2 4.7k +3V3 SCL",
+        SUPPLY + f"U3 TMP102 {SENSOR} SDA=SDA SCL=SCL ADD0=GND\n"
+        f"U4 TMP102 {SENSOR} SDA=SDA SCL=SCL ADD0=+3V3\nR1 4.7k +3V3 SDA\nR2 4.7k +3V3 SCL",
+    ),
+    "swapped-uart": (
+        "error",
+        "U2 pin 3 (TXD) and U3 pin 3 (TXD) are both outputs, on TX.",
+        SUPPLY + f"U2 CP2102N {SENSOR} TXD:output=TX RXD=RX\nU3 SIM800L {SENSOR} TXD=TX RXD=RX",
+        SUPPLY + f"U2 CP2102N {SENSOR} TXD:output=TX RXD=RX\nU3 SIM800L {SENSOR} TXD=RX RXD=TX",
+    ),
+    "open-drain": (
+        "warning",
+        "U2 pin 3 (ALERT) can only pull low, and nothing pulls ALERT up.",
+        SUPPLY + f"U2 TMP112 {SENSOR} ALERT:open_collector=ALERT\nU3 74LVC1G08 {SENSOR} A=ALERT",
+        SUPPLY + f"U2 TMP112 {SENSOR} ALERT:open_collector=ALERT\nU3 74LVC1G08 {SENSOR} A=ALERT\n"
+        "R1 10k +3V3 ALERT",
+    ),
+    "divider-voltage": (
+        "error",
+        "U2 pin 3 (PA0) gets 6 V from the divider on SENSE, but the chip runs on 3.3 V.",
+        MCU.format("PA0=SENSE") + "J2 Conn_01x02 1=+12V 2=GND\nR1 10k +12V SENSE\nR2 10k SENSE GND",
+        MCU.format("PA0=SENSE") + "J2 Conn_01x02 1=+12V 2=GND\nR1 47k +12V SENSE\nR2 10k SENSE GND",
+    ),
+    "led-resistor": (
+        "error",
+        "Nothing limits the current through LED1, between +3V3 and GND.",
+        SUPPLY + "LED1 red +3V3 GND",
+        SUPPLY + "LED1 red +3V3 $led\nR1 1k $led GND",
+    ),
+    "reversed-polarity": (
+        "error",
+        "D1 conducts from +5V straight to GND.",
+        SUPPLY + "D1 SMAJ5.0A +5V GND",
+        SUPPLY + "D1 SMAJ5.0A GND +5V",
+    ),
+    "shorted-part": (
+        "warning",
+        "C3 has both pins on GND, so it does nothing.",
+        SUPPLY + "C3 100nF GND GND",
+        SUPPLY + "C3 100nF +3V3 GND",
+    ),
+    "base-resistor": (
+        "warning",
+        "U2 pin 3 (PA0) drives the base of Q1 without a resistor.",
+        MCU.format("PA0=BUZZER") + "Q1 Q_NPN_BEC B=BUZZER E=GND C=$c\nR1 100 +5V $c",
+        MCU.format("PA0=BUZZER") + "Q1 Q_NPN_BEC B=$b E=GND C=$c\nR1 100 +5V $c\nR2 1k BUZZER $b",
+    ),
+    "flyback-diode": (
+        "warning",
+        "Q1 switches K1, but no diode is across the coil.",
+        MCU.format("PA0=RELAY") + "Q1 Q_NMOS_GSD G=RELAY S=GND D=$coil\nK1 G5V-1 +5V $coil\n"
+        "R1 10k RELAY GND",
+        MCU.format("PA0=RELAY") + "Q1 Q_NMOS_GSD G=RELAY S=GND D=$coil\nK1 G5V-1 +5V $coil\n"
+        "R1 10k RELAY GND\nD1 1N4148 $coil +5V",
+    ),
+    "high-side-gate": (
+        "error",
+        "Q1 cannot turn off: its source is on +12V (12 V)",
+        MCU.format("PA0:output=LOAD_EN") + "J2 Conn_01x02 1=+12V 2=$out\n"
+        "Q1 Q_PMOS_GSD G=LOAD_EN S=+12V D=$out\nR1 10k +12V LOAD_EN",
+        MCU.format("PA0:output=LOAD_EN") + "J2 Conn_01x02 1=+12V 2=$out\n"
+        "Q1 Q_PMOS_GSD G=$g S=+12V D=$out\nR1 10k +12V $g\nQ2 Q_NMOS_GSD G=LOAD_EN S=GND D=$g",
+    ),
+    "capacitor-rating": (
+        "error",
+        "C3 is rated for 6.3 V, but has 12 V across it.",
+        "J1 Conn_01x02 1=+12V 2=GND\nC3 10uF/6.3V_X5R +12V GND",
+        "J1 Conn_01x02 1=+12V 2=GND\nC3 10uF/25V_X5R +12V GND",
+    ),
+    "tvs-voltage": (
+        "error",
+        "D1 (SMAJ12A) stands off 12 V, but it is on a 24 V rail.",
+        "J1 Conn_01x02 1=+24V 2=GND\nD1 SMAJ12A GND +24V",
+        "J1 Conn_01x02 1=+24V 2=GND\nD1 SMAJ26A GND +24V",
+    ),
+    "bootstrap-capacitor": (
+        "error",
+        "U1 pin 5 (BOOT) has no capacitor to U1 pin 3 (SW).",
+        BUCK.format("TPS54202", "BOOT="),
+        BUCK.format("TPS54202", "BOOT=$boot") + "C3 100nF $boot $sw",
+    ),
+    "missing-inductor": (
+        "error",
+        "U1 pin 3 (SW) is a switch output, but no inductor is connected to it.",
+        BUCK.format("TPS54202", "BOOT=$boot").replace("L1 10uH $sw +5V", "R3 0 $sw +5V")
+        + "C3 100nF $boot $sw",
+        BUCK.format("TPS54202", "BOOT=$boot") + "C3 100nF $boot $sw",
+    ),
+    "catch-diode": (
+        "error",
+        "No diode at U1 pin 3 (SW).",
+        BUCK.format("LM2596S-ADJ", ""),
+        BUCK.format("LM2596S-ADJ", "") + "D1 SS34 GND $sw",
+    ),
+    "usb-c-cc": (
+        "error",
+        "The CC pins of J2 are open, so a USB-C charger gives no power.",
+        "J2 USB_C_Receptacle VBUS=+5V GND=GND CC1= CC2=\nC1 10uF +5V GND",
+        "J2 USB_C_Receptacle VBUS=+5V GND=GND CC1=$1 CC2=$2\nC1 10uF +5V GND\n"
+        "R1 5.1k $1 GND\nR2 5.1k $2 GND",
+    ),
+    "crystal-capacitors": (
+        "warning",
+        "Y1 has no load capacitor on Net-(x1) and Net-(x2).",
+        MCU.format("PF0=$x1 PF1=$x2") + "Y1 8MHz $x1 $x2",
+        MCU.format("PF0=$x1 PF1=$x2") + "Y1 8MHz $x1 $x2\nC3 18pF $x1 GND\nC4 18pF $x2 GND",
+    ),
+    "esp32-enable": (
+        "error",
+        "U2 pin 3 (EN) has no pull-up, so the chip may not start.",
+        esp32(en="$en") + "C5 1uF $en GND",
+        esp32(),
+    ),
+    "esp32-strapping": (
+        "error",
+        "U2 pin 5 (IO12) is held high at reset: the flash gets 1.8 V instead of 3.3 V",
+        esp32(io12="BUTTON") + "R1 10k +3V3 BUTTON\nSW1 button BUTTON GND",
+        esp32(io12="BUTTON") + "R1 10k BUTTON GND\nSW1 button BUTTON +3V3",
+    ),
+    "esp32-input-only": (
+        "error",
+        "U2 pin 6 (IO34) cannot drive Q1 pin 1 (G): this pin is an input only.",
+        esp32(io34="FAN") + "Q1 Q_NMOS_GSD G=FAN S=GND D=$fan\nJ2 Conn_01x02 1=+5V 2=$fan",
+        esp32(io34="VOLTS") + "R1 10k +5V VOLTS\nR2 10k VOLTS GND",
+    ),
+    "esp32-flash-pins": (
+        "error",
+        "U2 pin 7 (SD2): the memory inside the module uses this pin.",
+        esp32(sd2="LED") + "LED1 red LED $led\nR1 1k $led GND",
+        esp32(),
+    ),
+    "stm32-vcap": (
+        "error",
+        "U2 pin 3 (VCAP_1) has no capacitor to ground.",
+        stm32("STM32F405RGTx", "VCAP_1="),
+        stm32("STM32F405RGTx", "VCAP_1=$vcap") + "C3 2.2uF $vcap GND",
+    ),
+    "stm32-boot0": (
+        "warning",
+        "U2 pin 3 (BOOT0) floats",
+        stm32("STM32F405RGTx", "BOOT0="),
+        stm32("STM32F405RGTx", "BOOT0=$boot") + "R1 10k $boot GND",
+    ),
+    "stm32f103-usb": (
+        "error",
+        "D+ from U2 pin 3 (PA12) to J2 has no 1.5 kΩ pull-up.",
+        stm32("STM32F103C8Tx", "PA12=D+ PA11=D-") + "J2 USB_B_Micro VBUS=+5V D+=D+ D-=D- GND=GND",
+        stm32("STM32F103C8Tx", "PA12=D+ PA11=D-") + "J2 USB_B_Micro VBUS=+5V D+=D+ D-=D- GND=GND\n"
+        "R1 1.5k +3V3 D+",
+    ),
+    "rp2040-pins": (
+        "warning",
+        "U2 pin 3 (TESTEN) is not on ground.",
+        rp2040(testen=""),
+        rp2040(),
+    ),
+}
+
+
+def lint(text: str) -> list[Finding]:
+    made = circuit(text)
+    return [finding for rule in RULES.values() for finding in rule.run(made)]
+
+
+def test_every_rule_has_a_case() -> None:
+    assert list(CASES) == list(RULES)
+
+
+@pytest.mark.parametrize("rule", CASES)
+def test_finds_the_mistake(rule: str) -> None:
+    severity, text, wrong, _ = CASES[rule]
+    findings = [finding for finding in lint(wrong) if finding.rule == rule]
+    assert len(findings) == 1
+    assert findings[0].severity == severity
+    assert text in findings[0].message
+
+
+@pytest.mark.parametrize("rule", CASES)
+def test_is_quiet_about_the_right_circuit(rule: str) -> None:
+    assert [(f.rule, f.message) for f in lint(CASES[rule][3])] == []
+
+
+USB_C = "J2 USB_C_Receptacle VBUS=+5V GND=GND CC1={} CC2={}\nC1 10uF +5V GND\n"
+TWO_SENSORS = (
+    SUPPLY + "R1 4.7k +3V3 SDA\nR2 4.7k +3V3 SCL\n"
+    f"U3 VL53L0X {SENSOR} SDA=SDA SCL=SCL {{}}\nU4 VL53L0X {SENSOR} SDA=SDA SCL=SCL {{}}\n"
+)
+ESP32_S3 = (
+    SUPPLY
+    + (
+        "U2 RF_Module:ESP32-S3-WROOM-1-{} VDD=+3V3 GND=GND EN=EN IO0= IO45={} IO46= IO35={} IO36="
+        " IO37= IO38= IO39= IO40= IO41=\n"
+    )
+    + ESP32_ENABLE
+)
+
+# rule: what is special, expected severity (None: no finding), text in the message, circuit
+SPECIAL: list[tuple[str, str, str | None, str, str]] = [
+    ("no-supply", "a sheet of a larger design", None, "", "U2 SHT31 VDD=VDD_SENSOR GND=GND"),
+    (
+        "no-supply",
+        "fed through a ferrite",
+        None,
+        "",
+        SUPPLY + "FB1 600R +3V3 +3V3A\nU2 ADS1115 VDD=+3V3A GND=GND\nC3 100nF +3V3A GND",
+    ),
+    (
+        "swapped-supply",
+        "supply pin on ground",
+        "error",
+        "U2 pin 1 (VDD) is a supply pin, but it is on GND.",
+        SUPPLY + "U2 SHT31 VDD=GND VSS=GND",
+    ),
+    (
+        "regulator-voltage",
+        "within the tolerance of a rail name",
+        "warning",
+        "gives 3 V, but feeds +3V3",
+        SUPPLY.replace("AMS1117-3.3", "XC6206P302MR"),
+    ),
+    (
+        "regulator-capacitors",
+        "no input capacitor",
+        "warning",
+        "No capacitor at the input of U1",
+        SUPPLY.replace("C1 10uF +5V GND", ""),
+    ),
+    (
+        "regulator-capacitors",
+        "capacitor behind a ferrite",
+        None,
+        "",
+        SUPPLY.replace("C1 10uF +5V GND", "FB1 600R +5V VUSB\nC1 10uF VUSB GND"),
+    ),
+    (
+        "missing-decoupling",
+        "addressable LEDs",
+        "info",
+        "No capacitor on VLED",
+        SUPPLY + "R1 1 +5V VLED\nD1 WS2812B VDD=VLED GND=GND DIN=A DOUT=",
+    ),
+    (
+        "missing-decoupling",
+        "a board with its own capacitors",
+        None,
+        "",
+        "A1 Arduino_Nano 5V=+5V GND=GND D2=SDA\nU1 SHT31 VDD=+5V GND=GND",
+    ),
+    (
+        "split-ground",
+        "isolated part",
+        None,
+        "",
+        SUPPLY + "J2 Conn_01x02 1=VISO 2=GNDISO\nC3 1uF VISO GNDISO\n"
+        "U2 ISO1540 VCC1=+3V3 GND1=GND VCC2=VISO GND2=GNDISO",
+    ),
+    (
+        "wrong-rail",
+        "pin number behind the voltage",
+        None,
+        "",
+        SUPPLY + "J2 Conn_PC104 5V98=+5V GND99=GND",
+    ),
+    (
+        "i2c-pull-up",
+        "only one line",
+        "info",
+        "SCL between U2 and U3 has no pull-up on this board.",
+        MCU.format("PB6=SCL PB7=SDA") + f"U3 SHT31 {SENSOR} SDA=SDA SCL=SCL\nR1 4.7k +3V3 SDA",
+    ),
+    (
+        "i2c-pull-up",
+        "the bus leaves the board",
+        "info",
+        "on this board",
+        MCU.format("PB6=SCL PB7=SDA")
+        + f"U3 SHT31 {SENSOR} SDA=SDA SCL=SCL\nJ2 Conn_01x02 1=SDA 2=SCL",
+    ),
+    (
+        "i2c-pull-up",
+        "pull-up behind a series resistor and a jumper",
+        None,
+        "",
+        MCU.format("PB6=$a PB7=$b") + f"U3 SHT31 {SENSOR} SDA=SDA SCL=SCL\nR1 100 $a SCL\n"
+        "R2 100 $b SDA\nR3 4.7k SCL $j\nR4 4.7k SDA $j\nJP1 open $j +3V3",
+    ),
+    (
+        "i2c-pull-up",
+        "a chip that uses the pins for SPI",
+        None,
+        "",
+        MCU.format("PB6=SCL PB7=SDA PB8=CS") + f"U3 BMP280 {SENSOR} SDA=SDA SCL=SCL CSB=CS",
+    ),
+    (
+        "swapped-lines",
+        "data lines of a USB port",
+        "error",
+        "D+ and D- are swapped between J2 and U2.",
+        SUPPLY + f"U2 CP2102N {SENSOR} D+=DP D-=DM\nJ2 USB_B_Micro VBUS=+5V D+=DM D-=DP GND=GND",
+    ),
+    (
+        "swapped-lines",
+        "charging port with joined data lines",
+        None,
+        "",
+        SUPPLY + f"U2 BQ24157 {SENSOR} D+=DP D-=DM\nJ2 USB_A VBUS=+5V D+=J D-=J GND=GND",
+    ),
+    (
+        "i2c-address",
+        "no address pins",
+        "warning",
+        "U3 and U4 (VL53L0X) are on the same I²C bus and have no address pins.",
+        TWO_SENSORS.format("", ""),
+    ),
+    (
+        "i2c-address",
+        "the controller wakes them one by one",
+        None,
+        "",
+        TWO_SENSORS.format("XSHUT=A", "XSHUT=B") + "R3 10k A +3V3\nR4 10k B +3V3",
+    ),
+    (
+        "i2c-address",
+        "address set with resistors",
+        None,
+        "",
+        TWO_SENSORS.format("ADDR=A", "ADDR=B") + "R3 10k A +3V3\nR4 10k B GND",
+    ),
+    (
+        "led-resistor",
+        "driven by a chip",
+        "warning",
+        "Nothing limits the current through LED1, between STATUS and GND.",
+        MCU.format("PA5=STATUS") + "LED1 red STATUS GND",
+    ),
+    (
+        "led-resistor",
+        "driven by an LED driver",
+        None,
+        "",
+        SUPPLY + "U2 AL8860 VIN=+5V GND=GND OUT=LED\nLED1 white +5V LED",
+    ),
+    (
+        "reversed-polarity",
+        "electrolytic capacitor",
+        "error",
+        "CP1 is a polarised capacitor with + on GND and - on +5V.",
+        SUPPLY + "CP1 100uF GND +5V",
+    ),
+    (
+        "reversed-polarity",
+        "LED",
+        "error",
+        "LED1 never lights",
+        SUPPLY + "LED1 red GND $led\nR1 1k $led +3V3",
+    ),
+    (
+        "reversed-polarity",
+        "capacitor on a negative rail",
+        None,
+        "",
+        "J1 Conn_01x03 1=-12V 2=GND 3=+12V\nCP1 100uF GND -12V\nCP2 100uF +12V GND",
+    ),
+    ("shorted-part", "a bridge of 0 ohm", None, "", SUPPLY + "R1 0R GND GND"),
+    (
+        "base-resistor",
+        "transistor with resistors inside",
+        None,
+        "",
+        MCU.format("PA0=BUZZER") + "Q1 DTC143E B=BUZZER E=GND C=$c\nR1 100 +5V $c",
+    ),
+    (
+        "bootstrap-capacitor",
+        "capacitor behind a small resistor",
+        None,
+        "",
+        BUCK.format("TPS54202", "BOOT=$boot") + "R3 10 $boot $b\nC3 100nF $b $sw",
+    ),
+    (
+        "catch-diode",
+        "converter with two switches inside",
+        None,
+        "",
+        BUCK.format("TPS54302", "BOOT=$boot") + "C3 100nF $boot $sw",
+    ),
+    (
+        "usb-c-cc",
+        "one resistor for both pins",
+        "error",
+        "CC1 and CC2 of J2 share one resistor.",
+        USB_C.format("$cc", "$cc") + "R1 5.1k $cc GND",
+    ),
+    (
+        "usb-c-cc",
+        "only one resistor",
+        "error",
+        "J2 pin 4 (CC2) is open, so the plug works one way round only.",
+        USB_C.format("$cc", "") + "R1 5.1k $cc GND",
+    ),
+    (
+        "usb-c-cc",
+        "resistor to the wrong side",
+        "error",
+        "goes to a supply instead of ground",
+        USB_C.format("$1", "$2") + "R1 5.1k $1 +5V\nR2 5.1k $2 +5V",
+    ),
+    (
+        "usb-c-cc",
+        "wrong value",
+        "error",
+        "J2 pin 3 (CC1) has 10 kΩ to ground instead of 5.1 kΩ.",
+        USB_C.format("$1", "$2") + "R1 10k $1 GND\nR2 10k $2 GND",
+    ),
+    (
+        "usb-c-cc",
+        "power delivery chip",
+        None,
+        "",
+        USB_C.format("CC1", "CC2") + "U2 CH224K VDD=+5V GND=GND CC1=CC1 CC2=CC2",
+    ),
+    (
+        "crystal-capacitors",
+        "clock chip with capacitors inside",
+        None,
+        "",
+        SUPPLY + f"U2 PCF8563 {SENSOR} OSCI=$1 OSCO=$2\nY1 32.768kHz $1 $2",
+    ),
+    (
+        "esp32-strapping",
+        "flash voltage of the S3",
+        "error",
+        "U2 pin 5 (IO45) is held high at reset",
+        ESP32_S3.format("N8", "$a", "") + "R1 10k +3V3 $a",
+    ),
+    (
+        "esp32-flash-pins",
+        "S3 module with eight-line memory",
+        "error",
+        "U2 pin 7 (IO35): the memory inside the module uses this pin.",
+        ESP32_S3.format("N16R8", "", "LED") + "LED1 red LED $led\nR1 1k $led GND",
+    ),
+    (
+        "esp32-flash-pins",
+        "S3 module without extra memory",
+        None,
+        "",
+        ESP32_S3.format("N8", "", "LED") + "LED1 red LED $led\nR1 1k $led GND",
+    ),
+    (
+        "esp32-input-only",
+        "switch without a pull-up",
+        "error",
+        "U2 pin 6 (IO34) reads a switch, but it has no pull-up",
+        esp32(io34="BUTTON") + "SW1 button BUTTON GND",
+    ),
+    (
+        "stm32-boot0",
+        "always high",
+        "error",
+        "is always high, so the chip never starts your program",
+        stm32("STM32F405RGTx", "BOOT0=$boot") + "R1 10k $boot +3V3",
+    ),
+    (
+        "stm32-boot0",
+        "high with a switch",
+        None,
+        "",
+        stm32("STM32F405RGTx", "BOOT0=$boot") + "R1 10k $boot GND\nSW1 boot $boot +3V3",
+    ),
+    (
+        "rp2040-pins",
+        "USB without series resistors",
+        "info",
+        "U2 pin 4 (USB_DP) goes to J3 without a 27 Ω resistor.",
+        rp2040(plus="USB+", extra="J3 USB_A VBUS=+5V D+=USB+ D-= GND=GND"),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("rule", "severity", "text", "drawing"),
+    [pytest.param(rule, s, t, d, id=f"{rule}: {what}") for rule, what, s, t, d in SPECIAL],
+)
+def test_special_cases(rule: str, severity: str | None, text: str, drawing: str) -> None:
+    findings = [finding for finding in lint(drawing) if finding.rule == rule]
+    if severity is None:
+        assert findings == []
+    else:
+        assert [finding.severity for finding in findings] == [severity]
+        assert text in findings[0].message

@@ -1,0 +1,375 @@
+"""Rules about LEDs, diodes, transistors and capacitors."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+
+from ..circuit import Circuit, Element
+from ..finding import Problem
+from ..kinds import Kind
+from ..model import Net, Part, Pin
+from ..names import clean, is_supply
+from ..values import say_volts
+from . import ERROR, WARNING, listed, rule
+
+# Chips whose outputs do not limit the current: controllers, logic, timers, comparators.
+_STIFF = re.compile(
+    r"^(?:MCU_|74|4xxx|Timer|Comparator|Interface_Expansion|RF_Module|CPLD|FPGA)"
+    r"|(?:^|:)(?:STM32|AT(?:MEGA|TINY|SAM|XMEGA)|ESP|RP2\d{3}|PIC\d|NRF5|SAMD|CH32|CH55|GD32|MSP430"
+    r"|(?:SN)?74|CD4\d|HEF4|NE55|LM393|LM339|TLC55|PCF857|MCP23|TCA9|TP40|MCP738|LTC405|TP50)",
+    re.IGNORECASE,
+)
+
+
+def _is_stiff(part: Part) -> bool:
+    return any(_STIFF.search(text) for text in (part.symbol, part.symbol_name, part.value))
+
+
+def _carries(circuit: Circuit, element: Element) -> bool:
+    """Lets the LED current through without limiting it."""
+    return element.kind in (
+        Kind.LED,
+        Kind.DIODE,
+        Kind.SWITCH,
+        Kind.JUMPER,
+        Kind.INDUCTOR,
+        Kind.TEST_POINT,
+    ) or circuit.is_tie(element)
+
+
+@rule("led-resistor", "LED without a series resistor", ERROR)
+def led_resistor(circuit: Circuit) -> Iterator[Problem]:
+    """Nothing limits the current through an LED."""
+    told: set[int] = set()
+    for led in circuit.elements:
+        if led.kind is not Kind.LED or led.shorted or id(led.part) in told:
+            continue
+        high = _source(circuit, led.a.net, led)
+        low = _source(circuit, led.b.net, led)
+        if not led.oriented or high is None or low is None:
+            continue
+        ends = (high[0], low[0])
+        if ends[0] == "GND" or ends[1] == "rail" or ends == ("transistor", "transistor"):
+            continue
+        if (circuit.voltage(high[1]) or 5) < 2:
+            continue  # less than the LED itself needs
+        told.add(id(led.part))
+        yield Problem(
+            f"Nothing limits the current through {led.part.ref}, between {led.a.net.title}"
+            f" and {led.b.net.title}.",
+            (led.part, led.a.net, led.b.net),
+            fix="Add a series resistor, for example 1 kΩ for an indicator LED.",
+            severity=ERROR if ends == ("rail", "GND") else WARNING,
+        )
+
+
+def _source(circuit: Circuit, start: Net, led: Element) -> tuple[str, Net] | None:
+    """What drives one end of an LED. None if something may limit the current there."""
+    net, came_from = start, led
+    for _ in range(20):
+        if circuit.is_ground(net):
+            return "GND", net
+        if circuit.is_supply(net):
+            return "rail", net
+        pins = [
+            pin
+            for pin in circuit.pins(net)
+            if pin.part is not came_from.part
+            and circuit.kind(pin.part) not in (Kind.TEST_POINT, Kind.CAPACITOR)
+        ]
+        if len(pins) != 1:
+            return None
+        part = pins[0].part
+        kind = circuit.kind(part)
+        if kind is Kind.TRANSISTOR and clean(pins[0].name) in ("C", "D"):
+            return "transistor", net
+        if kind is Kind.CHIP and _is_stiff(part) and pins[0].kind != "input":
+            return "chip", net
+        onward = [e for e in circuit.at(net) if e.part is part and _carries(circuit, e)]
+        if len(onward) != 1:
+            return None
+        net, came_from = onward[0].other(net), onward[0]
+    return None
+
+
+@rule("reversed-polarity", "Part connected the wrong way round", ERROR)
+def reversed_polarity(circuit: Circuit) -> Iterator[Problem]:
+    """A polarised capacitor, a diode or an LED is turned round."""
+    for e in circuit.elements:
+        if e.shorted:
+            continue
+        if e.kind is Kind.CAPACITOR and _POLARISED.search(e.part.symbol_name):
+            plus, minus = _capacitor_ends(e)
+            if plus is None or minus is None:
+                continue
+            volts = circuit.voltage(plus.net), circuit.voltage(minus.net)
+            if (None not in volts and volts[0] < volts[1]) or (  # type: ignore[operator]
+                circuit.is_ground(plus.net) and _is_positive(circuit, minus.net)
+            ):
+                yield Problem(
+                    f"{e.part.ref} is a polarised capacitor with + on {plus.net.title} and"
+                    f" - on {minus.net.title}.",
+                    (e.part, plus.net, minus.net),
+                    fix="Turn it round.",
+                )
+        elif e.kind in (Kind.DIODE, Kind.ZENER, Kind.TVS) and e.oriented:
+            if _is_positive(circuit, e.a.net) and circuit.is_ground(e.b.net):
+                yield Problem(
+                    f"{e.part.ref} conducts from {e.a.net.title} straight to {e.b.net.title}.",
+                    (e.part, e.a.net, e.b.net),
+                    fix="Turn it round.",
+                )
+        elif (
+            e.kind is Kind.LED
+            and e.oriented
+            and _pulled(circuit, e.a.net, e) == "GND"
+            and _pulled(circuit, e.b.net, e) == "rail"
+        ):
+            yield Problem(
+                f"{e.part.ref} never lights: its anode goes to ground and its cathode to a supply.",
+                (e.part, e.a.net, e.b.net),
+                fix="Turn it round.",
+            )
+
+
+def _is_positive(circuit: Circuit, net: Net) -> bool:
+    """A rail that is positive for sure, not just the output of some converter."""
+    volts = circuit.voltage(net)
+    if volts is not None:
+        return volts > 0
+    return circuit.is_supply(net) and any(is_supply(name) for name in net.power_names | net.labels)
+
+
+_POLARISED = re.compile(
+    r"^(?:C_Polarized|CP\d?(?:_|$)|CP$|CP1|C_Tantal|CPOL|C_Elec)", re.IGNORECASE
+)
+
+
+def _capacitor_ends(e: Element) -> tuple[Pin | None, Pin | None]:
+    pins = sorted((e.a, e.b), key=lambda pin: pin.number)
+    named = {clean(pin.name): pin for pin in pins}
+    if "+" in named or "-" in named:
+        plus = named.get("+") or next(pin for pin in pins if pin is not named["-"])
+        return plus, next(pin for pin in pins if pin is not plus)
+    if [pin.number for pin in pins] == ["1", "2"]:
+        return pins[0], pins[1]
+    return None, None
+
+
+def _pulled(circuit: Circuit, start: Net, led: Element) -> str | None:
+    """``GND`` or ``rail`` if this net leads only there, through resistors or directly."""
+    if circuit.is_ground(start):
+        return "GND"
+    if _is_positive(circuit, start):
+        return "rail"
+    others = [pin for pin in circuit.pins(start) if pin.part is not led.part]
+    if len(others) != 1 or circuit.kind(others[0].part) is not Kind.RESISTOR:
+        return None
+    resistor = next(iter(circuit.at(start, Kind.RESISTOR)), None)
+    end = resistor.other(start) if resistor else None
+    if end is None:
+        return None
+    return "GND" if circuit.is_ground(end) else "rail" if _is_positive(circuit, end) else None
+
+
+_BRIDGE_VALUES = re.compile(r"^(?:0R?|0 ?(?:OHM|Ω)|R0|DNP|NC|NM|NF|N/A)", re.IGNORECASE)
+
+
+@rule("shorted-part", "Part with both pins on one net", WARNING)
+def shorted_part(circuit: Circuit) -> Iterator[Problem]:
+    """Both ends of a resistor, capacitor, coil or diode are on the same net."""
+    kinds = (Kind.RESISTOR, Kind.CAPACITOR, Kind.INDUCTOR, Kind.DIODE, Kind.LED, Kind.CRYSTAL)
+    found: dict[int, list[str]] = {}
+    where: dict[int, tuple[Net, Element]] = {}
+    for e in circuit.elements:
+        if e.shorted and e.kind in kinds and len(e.part.pins) == 2 and not circuit.is_open(e.a):
+            if e.kind is Kind.RESISTOR and (not e.value or _BRIDGE_VALUES.match(e.part.value)):
+                continue
+            found.setdefault(id(e.a.net), []).append(e.part.ref)
+            where[id(e.a.net)] = (e.a.net, e)
+    for key, refs in found.items():
+        net, e = where[key]
+        verb = "has both pins" if len(refs) == 1 else "have both pins"
+        yield Problem(
+            f"{listed(refs)} {verb} on {net.title}, so {'it does' if len(refs) == 1 else 'they do'}"
+            " nothing.",
+            (e.part, net),
+            fix="Look for a wire that runs through the symbol or a wrong label.",
+        )
+
+
+def _pin(part: Part, *names: str) -> Pin | None:
+    return next((pin for pin in part.pins if clean(pin.name) in names), None)
+
+
+_RESISTOR_INSIDE = re.compile(
+    r"DTC|DTA|PDT[AC]|UMH|MUN\d|BCR\d|FJV|KRC|KRA|digital|R1R2|prebias", re.IGNORECASE
+)
+
+
+@rule("base-resistor", "Transistor base driven without a resistor", WARNING)
+def base_resistor(circuit: Circuit) -> Iterator[Problem]:
+    """A logic output drives the base of a transistor directly."""
+    for part in circuit.of_kind(Kind.TRANSISTOR):
+        base, emitter = _pin(part, "B", "BASE"), _pin(part, "E", "EMITTER")
+        if base is None or emitter is None or len(part.pins) > 4:
+            continue
+        if _RESISTOR_INSIDE.search(_text(part)):
+            continue
+        if not circuit.is_rail(emitter.net) or circuit.is_rail(base.net):
+            continue
+        others = [pin for pin in circuit.pins(base.net) if pin.part is not part]
+        drivers = [
+            pin
+            for pin in others
+            if circuit.kind(pin.part) is Kind.CHIP
+            and _is_stiff(pin.part)
+            and pin.kind in ("output", "bidirectional", "tri_state")
+        ]
+        if drivers and not circuit.at(base.net, Kind.RESISTOR) and len(others) == len(drivers):
+            yield Problem(
+                f"{drivers[0].label} drives the base of {part.ref} without a resistor.",
+                (base, drivers[0]),
+                fix="Put a resistor of about 1 kΩ in front of the base.",
+            )
+
+
+def _text(part: Part) -> str:
+    return f"{part.symbol_name} {part.value} {part.description}"
+
+
+@rule("flyback-diode", "Coil switched without a flyback diode", WARNING)
+def flyback_diode(circuit: Circuit) -> Iterator[Problem]:
+    """A transistor switches a relay or a motor, and no diode catches the voltage spike."""
+    for part in circuit.of_kind(Kind.RELAY, Kind.MOTOR):
+        for pin in part.pins:
+            net = pin.net
+            if circuit.is_rail(net):
+                continue
+            switches = [
+                other
+                for other in circuit.pins(net)
+                if circuit.kind(other.part) is Kind.TRANSISTOR
+                and clean(other.name) in ("C", "D", "COLLECTOR", "DRAIN")
+            ]
+            fed = any(circuit.is_supply(p.net) for p in part.pins)
+            if not switches or not fed:
+                continue
+            if any(
+                circuit.at(n, Kind.DIODE, Kind.ZENER, Kind.TVS, Kind.LED) for n in circuit.tied(net)
+            ):
+                continue
+            if any(
+                circuit.kind(p.part) in (Kind.PROTECTION, Kind.VARISTOR) for p in circuit.pins(net)
+            ):
+                continue
+            if sum(1 for p in circuit.pins(net) if circuit.kind(p.part) is Kind.TRANSISTOR) > 1:
+                continue  # a bridge
+            yield Problem(
+                f"{switches[0].part.ref} switches {part.ref}, but no diode is across the coil.",
+                (part, switches[0]),
+                fix="Put a diode across the coil, cathode to the supply.",
+            )
+            break
+
+
+_P_CHANNEL = re.compile(
+    r"PMOS|P[-_ ]?CHANNEL|P[-_ ]?MOS|P[-_ ]?FET|^AO340[17]|^AO341\d|^SI230[15]|^BSS84|^DMP\d"
+    r"|^IRLML(?:640[12]|9301|2244)"
+    r"|^FDN3[0-9]{2}P|^NDS\d*P|^AO44\d{2}P|^IRF9\d|^IRF5305|^IRF49|^FQP\d+P",
+    re.IGNORECASE,
+)
+
+
+@rule("high-side-gate", "P-channel switch that never turns off", WARNING)
+def high_side_gate(circuit: Circuit) -> Iterator[Problem]:
+    """A 3.3 V output drives the gate of a P-channel MOSFET whose source is on a higher voltage."""
+    for part in circuit.of_kind(Kind.TRANSISTOR):
+        if len({pin.number for pin in part.pins}) > 5:
+            continue
+        gate, source = _pin(part, "G", "GATE"), _pin(part, "S", "SOURCE")
+        if gate is None or source is None:
+            continue
+        if not any(_P_CHANNEL.search(t) for t in (part.symbol_name, part.value, part.description)):
+            continue
+        volts = circuit.voltage(source.net)
+        if volts is None or circuit.is_rail(gate.net):
+            continue
+        for net in circuit.line(gate.net):
+            for pin in circuit.pins(net):
+                if circuit.kind(pin.part) is not Kind.CHIP or pin.kind not in (
+                    "output",
+                    "bidirectional",
+                    "tri_state",
+                ):
+                    continue
+                supply = _chip_voltage(circuit, pin.part)
+                if supply is None or not _is_stiff(pin.part) or volts - supply < 1.2:
+                    continue
+                yield Problem(
+                    f"{part.ref} cannot turn off: its source is on {source.net.title}"
+                    f" ({say_volts(volts)}), but {pin.label} pulls the gate up to"
+                    f" {say_volts(supply)} only.",
+                    (part, gate, pin),
+                    fix="Drive the gate through an N-channel transistor and pull it up to the"
+                    " source.",
+                    severity=ERROR if volts - supply > 3 else WARNING,
+                )
+                break
+            else:
+                continue
+            break
+
+
+def _chip_voltage(circuit: Circuit, part: Part) -> float | None:
+    """The highest supply voltage of a chip, if all its supplies are known."""
+    volts = [circuit.voltage(pin.net) for pin in circuit.supply_pins(part)]
+    known = [v for v in volts if v]
+    return max(known) if known and len(known) == len(volts) else None
+
+
+@rule("capacitor-rating", "Capacitor rated below its rail", ERROR)
+def capacitor_rating(circuit: Circuit) -> Iterator[Problem]:
+    """The voltage written on a capacitor is lower than the voltage across it."""
+    for e in circuit.elements:
+        if e.kind is not Kind.CAPACITOR or e.shorted:
+            continue
+        rating = circuit.rating(e.part)
+        if not rating:
+            continue
+        a, b = circuit.voltage(e.a.net), circuit.voltage(e.b.net)
+        if a is None or b is None or abs(a - b) <= rating:
+            continue
+        yield Problem(
+            f"{e.part.ref} is rated for {say_volts(rating)}, but has {say_volts(abs(a - b))}"
+            " across it.",
+            (e.part, e.a.net, e.b.net),
+            fix="Use a capacitor with a rating of at least 1.5 times the voltage.",
+        )
+
+
+_TVS = re.compile(
+    r"^(?:SM[ABCF]J|SMDJ|SMF|SMBJ|5KP|SMAJ|1\.5SMC?J)(\d+(?:\.\d+)?)[AC]?", re.IGNORECASE
+)
+
+
+@rule("tvs-voltage", "TVS diode that conducts all the time", ERROR)
+def tvs_voltage(circuit: Circuit) -> Iterator[Problem]:
+    """The stand-off voltage of a TVS diode is lower than the rail it protects."""
+    for part in circuit.of_kind(Kind.TVS, Kind.ZENER, Kind.DIODE):
+        match = _TVS.match(clean(part.value)) or _TVS.match(clean(part.symbol_name))
+        if not match or len(part.pins) != 2:
+            continue
+        limit = float(match[1])
+        volts = [circuit.voltage(pin.net) for pin in part.pins]
+        if None in volts:
+            continue
+        across = abs((volts[0] or 0) - (volts[1] or 0))
+        if across > 1.05 * limit:
+            yield Problem(
+                f"{part.ref} ({part.value}) stands off {say_volts(limit)}, but it is on a"
+                f" {say_volts(across)} rail.",
+                (part, *(pin.net for pin in part.pins)),
+                fix=f"Use a type with a stand-off voltage above {say_volts(across)}.",
+            )
