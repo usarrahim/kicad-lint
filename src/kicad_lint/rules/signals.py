@@ -17,10 +17,12 @@ from . import ERROR, INFO, WARNING, listed, rule
 _SDA = re.compile(r"(?:I2C|IIC|TWI|SMB|M|S)?\d?_?SDA_?[A-Z]?\d?|SMB_?DATA?")
 _SCL = re.compile(r"(?:I2C|IIC|TWI|SMB|M|S)?\d?_?SCL_?[A-JL-Z]?\d?|SMB_?CLK")
 _SELECT = re.compile(r"N?_?CS_?[NB]?|SS|NSS|CSX|SCS|SPI_CS|CE|D/?C|DCX|RS|D/CX|A0/DC|SCE")
-# Level shifters and receivers with pull-ups inside.
+# Level shifters, buffers and receivers with pull-ups inside.
 _OWN_PULL_UP = re.compile(
-    r"[TLN]XS010\d|TCA9406|NTS010\d|(?:MAX|SAM|NEO|ZED|CAM)-?[A-Z]?(?:8|9|10)\w?"
+    r"[TLN]XS010\d|TCA9406|TCA980\d|NTS010\d|(?:MAX|SAM|NEO|ZED|CAM)-?[A-Z]?(?:8|9|10)\w?"
 )
+# The second port of a sensor, for another sensor. It has its own pull-ups.
+_SENSOR_PORT = re.compile(r"SDA_C|SCL_C|ASDA|ASCL|AUX_?(?:SDA|SCL|DA|CL)")
 _LABEL_SDA = re.compile(r"(?:.*[^A-Z])?(?:SDA|SMBDAT|SMBDATA)(?:[^A-Z].*)?")
 _LABEL_SCL = re.compile(r"(?:.*[^A-Z])?(?:SCL|SMBCLK)(?:[^A-Z].*)?")
 
@@ -55,18 +57,39 @@ def _lines(circuit: Circuit, role: re.Pattern[str]) -> list[list[Net]]:
     return found
 
 
+def _pulled_together(circuit: Circuit) -> set[int]:
+    """Nets with a resistor to a net where a resistor of the other I²C line ends as well.
+
+    That is a pull-up, also if nothing tells that the common net is a supply. It can be a pin of
+    the controller that switches the pull-ups.
+    """
+    ends: dict[str, dict[int, set[int]]] = {"SDA": defaultdict(set), "SCL": defaultdict(set)}
+    for net in circuit.design.nets:
+        for role in {_i2c_role(pin) for pin in circuit.pins(net)} - {None}:
+            for e in circuit.at(net, Kind.RESISTOR):
+                if e.value is None or e.value >= 500:
+                    ends[role or ""][id(e.other(net))].add(id(net))
+    both = ends["SDA"].keys() & ends["SCL"].keys()
+    return {net for end in both for side in ends.values() for net in side[end]}
+
+
 @rule("i2c-pull-up", "I²C line without a pull-up resistor", WARNING)
 def i2c_pull_up(circuit: Circuit) -> Iterator[Problem]:
     """SDA or SCL connects two chips, but no resistor pulls it up."""
     missing: dict[tuple[str, ...], list[tuple[Net, list[Pin]]]] = defaultdict(list)
+    pulled = _pulled_together(circuit)
     for role in (_SDA, _SCL):
         for line in _lines(circuit, role):
+            if any(id(net) in pulled for net in line):
+                continue
             pins = [pin for net in line for pin in circuit.pins(net)]
             kinds = {circuit.kind(pin.part) for pin in pins}
             chips = {id(p.part): p for p in pins if circuit.kind(p.part) is Kind.CHIP}
             if len(chips) < 2 or Kind.MODULE in kinds:
                 continue
             if any(_OWN_PULL_UP.match(clean(pin.part.value)) for pin in chips.values()):
+                continue
+            if any(_SENSOR_PORT.fullmatch(clean(pin.name)) for pin in chips.values()):
                 continue
             if any(circuit.pulls(net) for net in line):
                 continue
@@ -161,6 +184,7 @@ def swapped_lines(circuit: Circuit) -> Iterator[Problem]:
 @rule("swapped-label", "Net name and pin name disagree", ERROR)
 def swapped_label(circuit: Circuit) -> Iterator[Problem]:
     """A net is called SDA, but it goes to the SCL pin of a chip, or the other way round."""
+    found: dict[str, list[tuple[str, Pin]]] = defaultdict(list)
     for net in circuit.design.nets:
         named = {
             role
@@ -178,11 +202,14 @@ def swapped_label(circuit: Circuit) -> Iterator[Problem]:
         }
         if len(roles) == 1 and label not in roles:
             role, pin = next(iter(roles.items()))
-            yield Problem(
-                f"{net.title} goes to {pin.label}, which is the {role} pin.",
-                (pin,),
-                fix="Swap the two lines at the chip, or fix the label.",
-            )
+            found[pin.part.ref].append((role, pin))
+    for pairs in found.values():
+        texts = [f"{pin.net.title} goes to {pin.label}" for _, pin in pairs]
+        yield Problem(
+            f"{listed(texts)}" + (f", which is the {pairs[0][0]} pin." if len(pairs) == 1 else "."),
+            tuple(pin for _, pin in pairs),
+            fix="Swap the two lines at the chip, or fix the label.",
+        )
 
 
 _ADDRESS = re.compile(
@@ -284,7 +311,7 @@ def swapped_uart(circuit: Circuit) -> Iterator[Problem]:
         senders = {id(pin.part): pin for pin in pins if _uart_role(pin) == "TX"}
         if len(senders) < 2 or any(_uart_role(pin) == "RX" for pin in pins):
             continue
-        if any(re.search(r"CAN|LIN|ISO|MUX|SWITCH", _about(pin.part)) for pin in senders.values()):
+        if any(_is_transceiver(pin.part) for pin in senders.values()):
             continue  # these name the pin after the signal of the controller
         one, two, *_ = senders.values()
         yield Problem(
@@ -292,6 +319,16 @@ def swapped_uart(circuit: Circuit) -> Iterator[Problem]:
             (one, two),
             fix="Cross the lines: TXD of one chip goes to RXD of the other.",
         )
+
+
+# The bus side of transceivers for CAN, LIN, RS-485 and RS-232, and of network chips.
+_BUS_PIN = re.compile(r"CAN_?[HL]\d?|LIN|WAKE|SPLIT|N?RE|DE|T\d?OUT|R\d?IN|MDIO|TXEN|TX_?EN")
+
+
+def _is_transceiver(part: Part) -> bool:
+    return bool(re.search(r"CAN|LIN|ISO|MUX|SWITCH", _about(part))) or any(
+        _BUS_PIN.fullmatch(clean(pin.name)) for pin in part.pins
+    )
 
 
 def _about(part: Part) -> str:

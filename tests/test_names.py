@@ -7,6 +7,7 @@ from kicad_lint.names import (
     is_pad,
     is_supply,
     is_supply_pin,
+    rail_voltage,
 )
 
 
@@ -18,7 +19,7 @@ def test_grounds(name: str) -> None:
     assert not is_supply(name)
 
 
-@pytest.mark.parametrize("name", ["GND_SENSE", "GND_EN", "VCC", "", "RESET"])
+@pytest.mark.parametrize("name", ["GND_SENSE", "GND_EN", "VCC", "", "RESET", "PE", "QGND"])
 def test_not_grounds(name: str) -> None:
     assert not is_ground(name)
 
@@ -71,9 +72,34 @@ def test_not_positive_supplies(name: str) -> None:
     assert not is_supply(name)
 
 
-@pytest.mark.parametrize("name", ["V-", "VEE", "-12V", "-5V", "VBAT-", "−5V"])
+@pytest.mark.parametrize(
+    "name",
+    ["V-", "VEE", "-12V", "-5V", "VBAT-", "−5V", "Neg_Power", "PMOD_N12V", "VNEG", "H_PWR-IN-"],
+)
 def test_negative(name: str) -> None:
     assert is_negative(name)
+
+
+@pytest.mark.parametrize("name", ["BZ_NEG", "HEATER_0_NEG", "OUT-5V", "D-", "USB_D-", "M1V"])
+def test_not_negative(name: str) -> None:
+    assert not is_negative(name)
+
+
+@pytest.mark.parametrize(
+    ("name", "volts"),
+    [
+        ("+3V3", 3.3),
+        ("-12V", -12),
+        ("PMOD_N12V", -12),
+        ("NEG_5V", -5),
+        ("ISP-5V", 5),
+        ("Buck-3.3V", 3.3),
+        ("12V-", None),
+        ("VCC", None),
+    ],
+)
+def test_voltages_of_rails(name: str, volts: float | None) -> None:
+    assert rail_voltage(name) == volts
 
 
 def test_pads() -> None:
@@ -97,6 +123,7 @@ def test_pads() -> None:
         ("GND", "power_in", False, False),
         ("VDD_CORE", "power_in", False, True),
         ("VCAP_1", "power_in", False, False),
+        ("V5", "power_in", True, True),
     ],
 )
 def test_supply_pins(name: str, kind: str, main: bool, any_supply: bool) -> None:

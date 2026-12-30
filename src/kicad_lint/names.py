@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
+from .values import parse_voltage
+
 _MARKUP = re.compile(r"[~_^]\{([^{}]*)\}")
 _SEPARATOR = re.compile(r"[\s_/:()\[\]@,]+|\.(?!\d)|(?<!\d)\.|(?<=[A-Z0-9])-(?=[A-Z])")
 
@@ -13,6 +15,8 @@ _GROUND = re.compile(
     r"|(?:[ADPX]|IO|RF|PLL|DRV)?VSS(?:[A-Z]{1,2}|RF|IO|SMPS|PLL)?\d*"
     r"|EARTH|CHASSIS|SHIELD|SHELL|GROUND|MASSE|0V|RET|RTN|RETURN"
 )
+# A virtual ground is half the supply voltage.
+_VIRTUAL_GROUND = re.compile(r"[QV]GND\d*|VIRTUAL")
 _NOT_THE_GROUND = {"DET", "DETECT", "EN", "SENSE", "SNS", "FET", "SW", "CTRL", "MON", "FB", "SEL"}
 _PAD = re.compile(
     r"(?:EP|E?PAD|EP[_ ]?PAD|EXP(?:OSED)?[_ ]?(?:PAD)?|THERM(?:AL)?[_ ]?(?:PAD)?|TAB|SLUG|PADDLE"
@@ -21,6 +25,9 @@ _PAD = re.compile(
 _NEGATIVE = re.compile(
     r"-(?:\d|V|BATT?$)|V-|A?VEE|VS-|VCC-$|VDD-$|V?NEG$|VSSN|(?:V?BATT?|B|PACK|PWR|VIN)\w*-$"
 )
+_NEGATIVE_WORD = re.compile(r"NEG(?:ATIVE)?|MINUS")
+_NEGATIVE_VOLTS = re.compile(r"(?:V?NEG|N|M(?=\d\d|5))\d{1,2}V\d{0,2}|VNEG\d*")  # N12V, M15V
+_LETTER_FOR_MINUS = re.compile(r"(?<![A-Z0-9])(?:V?NEG_?|N|M(?=\d\d|5))(?=\d{1,2}V)")
 
 _POWER_WORD = re.compile(
     r"\+?(?:"
@@ -74,10 +81,10 @@ def _words(name: str) -> tuple[str, ...]:
 def is_ground(name: str) -> bool:
     """``GND``, ``AGND``, ``VSS``, ``0V``..."""
     words = _words(name)
-    if words == ("0",) or (words == ("PE",) and "~{" not in name):
+    if words == ("0",):
         return True
     return any(_GROUND.fullmatch(word) for word in words) and not any(
-        word in _NOT_THE_GROUND for word in words
+        word in _NOT_THE_GROUND or _VIRTUAL_GROUND.fullmatch(word) for word in words
     )
 
 
@@ -89,8 +96,27 @@ def is_pad(name: str) -> bool:
 
 @lru_cache(maxsize=50_000)
 def is_negative(name: str) -> bool:
-    """A negative supply: ``V-``, ``VEE`` or ``-12V``."""
-    return bool(_NEGATIVE.match(clean(name)))
+    """A negative supply: ``V-``, ``VEE``, ``-12V`` or ``N12V``. Also a return such as ``VIN-``."""
+    text, words = clean(name), _words(name)
+    if _NEGATIVE.match(text):
+        return True
+    if text.endswith("-"):
+        return is_supply(text.rstrip("-"))
+    if any(_SIGNAL_WORD.fullmatch(word) for word in words):
+        return False
+    return any(_NEGATIVE_VOLTS.fullmatch(word) for word in words) or (
+        any(_NEGATIVE_WORD.fullmatch(word) for word in words)
+        and any(_POWER_WORD.fullmatch(word) for word in words)
+    )
+
+
+@lru_cache(maxsize=50_000)
+def rail_voltage(name: str) -> float | None:
+    """The voltage in the name of a rail, below zero for ``N12V`` and ``NEG_5V``."""
+    if clean(name).endswith("-"):
+        return None  # the return of a supply
+    volts = parse_voltage(_LETTER_FOR_MINUS.sub("-", clean(name)))
+    return -abs(volts) if volts and is_negative(name) else volts
 
 
 @lru_cache(maxsize=50_000)
@@ -113,7 +139,7 @@ _CORE = r"(?:CORE|CR|INT|CAP|REG|PLL|_?1[0-2]|1P[0-2]|_?1V[0-2]|OUT)"
 _MAIN_PIN = re.compile(
     rf"\+?(?:[A-Z]{{1,4}}[_-]?)?V_?(?:CC|DD)(?!\w*{_CORE})[A-Z0-9_./()\[\]@+-]*|V\+|\+V|\+?VS\+?|\+VS"
     r"|[AP]?V_?IN_?\d?|VI|VM[AB]?|VMOT|VSUP|VSUPPLY|SUPPLY|VL|VSYS|PVIN\d?|V_?IO"
-    r"|\+?(?:3V3|5V|3\.3V|1V8|5V0|12V|2V5)(?:_?IN)?"
+    r"|\+?(?:3V3|5V|3\.3V|1V8|5V0|12V|2V5)(?:_?IN)?|V5V?(?:_?IN)?"
 )
 # Supplies that have a special job: battery backup, bus voltage, programming.
 _OTHER_PIN = re.compile(

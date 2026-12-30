@@ -84,6 +84,10 @@ def _cc_state(circuit: Circuit, pin: Pin) -> str | float | None:
     pins = [p for net in line for p in circuit.pins(net) if p.part is not pin.part]
     if not pins:
         return "open"
+    resistors = circuit.at(pin.net, Kind.RESISTOR)
+    parallel = [e.value for e in resistors if circuit.is_ground(e.other(pin.net))]
+    if len(parallel) > 1 and all(parallel):
+        return 1 / sum(1 / ohms for ohms in parallel if ohms)
     others = (Kind.CHIP, Kind.MODULE, Kind.CONNECTOR, Kind.JUMPER, Kind.SWITCH)
     if any(circuit.kind(p.part) in others for p in pins):
         return None
@@ -97,20 +101,20 @@ def _cc_state(circuit: Circuit, pin: Pin) -> str | float | None:
     return None
 
 
-# Chips that bring the load capacitors of their crystal, or can do without.
-_NO_LOAD = re.compile(
-    r"(?:^|[_ -])(?:P8X32|8224|580|CH3[34]\d|CH5\d\d|CH32V|SL2\.1|FE1\.1|FE2\.1|SX12[68]|LLCC68"
-    r"|SI44\d\d|SI5351|MS5351|DS1[23]\d\d|DS3\d|PCF85|BM8563|HYM8563|BQ32|MCP794|M41T|RV-|RX8"
-    r"|ISL12|NRF54|NRF53|EFR32|EFM32|CC1[13]|CC26|STM32W|MSP430|AT7456|MAX7456|RTL8|AP6|AIC"
-    r"|ESP8285|ATSAM4L|SI46|SI47|SI53|CDCE|CS2\d00|LAN95)"
-    r"|(?:^|:)(?:SN)?(?:74|40\d\d)",
+# Chips whose crystal needs capacitors. Many others have them inside or work without.
+_NEEDS_LOAD = re.compile(
+    r"(?:^|[:_ -])(?:RP2\d{3}|STM32(?!W|U0)|GD32|AT32F|APM32|HT32|PY32|MM32F"
+    r"|AT(?:MEGA|TINY|XMEGA|90|89)"
+    r"|AVR(?:32|64|128)|(?:AT)?SAM(?!4L)[A-Z]\d|ESP32|ESP8266|NRF5[12]|NRF24|(?:DS)?PIC\d\d|R7FA|MSPM0"
+    r"|LPC\d|MIMXRT|MCP251|MCP25[56]|MAX3421|USB2[25]\d\d|CYUSB|GL850|CH34[01]G|FT(?:2232|4232|232)H"
+    r"|FT60\d|LAN8[67]|KSZ8|DP83|ENC28J|W5[15]00|W6100|CC1101|CC2500|SX127|MFRC|PN53|ST25R|VS10[05])",
     re.IGNORECASE,
 )
 
 
 @rule("crystal-capacitors", "Crystal without load capacitors", WARNING)
 def crystal_capacitors(circuit: Circuit) -> Iterator[Problem]:
-    """A crystal needs a small capacitor to ground at each pin, unless the chip has them inside."""
+    """The crystal of most controllers needs a small capacitor to ground at each pin."""
     for e in circuit.elements:
         if e.kind is not Kind.CRYSTAL or e.shorted or len({p.number for p in e.part.pins}) == 3:
             continue
@@ -131,7 +135,7 @@ def crystal_capacitors(circuit: Circuit) -> Iterator[Problem]:
         shared = [pin.part for key, pin in chips[0].items() if key in chips[1]]
         if not bare or not shared:
             continue
-        if any(_NO_LOAD.search(t) for p in shared for t in (p.symbol, p.symbol_name, p.value)):
+        if not any(_NEEDS_LOAD.search(t) for p in shared for t in (p.symbol_name, p.value)):
             continue
         yield Problem(
             f"{e.part.ref} has no load capacitor on {listed([net.title for net in bare])}.",
@@ -260,8 +264,13 @@ def esp32_strapping(circuit: Circuit) -> Iterator[Problem]:
             if pin is None or _level(circuit, pin) != bad:
                 continue
             name = f"{part.symbol_name} {part.value}".upper()
+            if number == 45 and family == "S3" and re.search(r"R(?:2|8|16)(?!\d)", name):
+                continue  # a fuse in modules with PSRAM sets the voltage
             if number in (12, 45) and not re.search(r"WROOM|MINI", name):
                 severity = WARNING  # it depends on the flash
+            if number == 45 and family == "S3" and not re.search(r"N(?:4|8|16|32)(?!\d)", name):
+                severity = WARNING
+                effect += ". Only modules with PSRAM do not mind"
             yield Problem(
                 f"{pin.label} is held {bad} at reset: {effect}.",
                 (pin,),
@@ -350,13 +359,18 @@ def stm32_vcap(circuit: Circuit) -> Iterator[Problem]:
     for part in circuit.of_kind(Kind.CHIP):
         if not re.search(r"STM32|GD32|AT32", part.symbol_name + part.value, re.IGNORECASE):
             continue
-        for pin in part.pins:
-            if clean(pin.name).startswith("VCAP") and not circuit.capacitors_to_ground([pin.net]):
-                yield Problem(
-                    f"{pin.label} has no capacitor to ground.",
-                    (pin,),
-                    fix="Add the ceramic capacitor from the datasheet, usually 2.2 µF.",
-                )
+        bare = [
+            pin
+            for pin in part.pins
+            if clean(pin.name).startswith("VCAP") and not circuit.capacitors_to_ground([pin.net])
+        ]
+        if bare:
+            yield Problem(
+                f"{listed([pin.label for pin in bare])} {'has' if len(bare) == 1 else 'have'} no"
+                " capacitor to ground.",
+                tuple(bare),
+                fix="Add the ceramic capacitor from the datasheet, usually 2.2 µF.",
+            )
 
 
 @rule("stm32-boot0", "STM32 with BOOT0 open or high", WARNING)

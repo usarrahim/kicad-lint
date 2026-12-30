@@ -19,10 +19,11 @@ from .names import (
     is_pad,
     is_supply,
     is_supply_pin,
+    rail_voltage,
 )
 from .parts import data_for
 from .regulators import part_output
-from .values import parse_rating, parse_value, parse_voltage, say_volts
+from .values import parse_rating, parse_value, say_volts
 
 _LETTER = {Kind.RESISTOR: "R", Kind.CAPACITOR: "C", Kind.INDUCTOR: "L", Kind.FERRITE: "R"}
 _DIODES = (Kind.DIODE, Kind.ZENER, Kind.TVS, Kind.LED)
@@ -34,6 +35,8 @@ _IN = re.compile(r"P?A?V?_?I(?:N)?(?:PUT)?_?[1-4]?|VCC|VDD|VBAT|VSUP|VSUPPLY|VS|
 _SWITCH = re.compile(r"(?:SW|LX|PH|PHASE|SWITCH|VSW|L|SW_?OUT)_?[1-4AB]?")
 _FEEDBACK = re.compile(r"V?FB_?[1-4AB]?|ADJ|VADJ|FEEDBACK|VSENSE|ADJ/GND|GND/ADJ|FB/.*")
 _RAIL_NAME = re.compile(r"\+?\d|\+|V(?:CC|DD|BUS|IN|BAT|SYS)|[AD]V(?:CC|DD)")
+_CELL = re.compile(r"VC\d+[A-Z]?")
+_ANALOG_IN = re.compile(r"[AP]?V_?IN_?\d?|VI|VL")
 _HIGH_SIDE = re.compile(r"VB[1-3A-C]?|HB[1-3A-C]?|HO[1-3A-C]?|BO?O?ST\w?|H?GH")
 # Chargers for a single lithium cell.
 _CELL_CHARGER = re.compile(
@@ -101,13 +104,23 @@ class Circuit:
     def __init__(self, design: Design, voltages: dict[str, float] | None = None) -> None:
         self.design = design
         self.given_voltages = {clean(name): volts for name, volts in (voltages or {}).items()}
-        self.parts = [part for part in design.parts if part.fitted and part.on_board]
         self._kinds = {id(part): kind_of(part) for part in design.parts}
+        self.parts = [
+            part
+            for part in design.parts
+            if part.on_board and (part.fitted or self._is_copper(part))
+        ]
         self._present = {id(part) for part in self.parts}
         self._ground: dict[int, bool] = {}
         self._supply: dict[int, bool] = {}
 
     # --- parts ---
+
+    def _is_copper(self, part: Part) -> bool:
+        """Net ties and closed solder jumpers are part of the board. Nobody has to fit them."""
+        return self.kind(part) is Kind.NET_TIE or (
+            self.kind(part) is Kind.JUMPER and "bridged" in part.symbol_name.lower()
+        )
 
     def kind(self, part: Part) -> Kind:
         return self._kinds[id(part)]
@@ -217,18 +230,24 @@ class Circuit:
         coil = None
         nets = list({id(pin.net): pin.net for pin in outputs}.values())
         for pin in (*switches, *outputs):
-            through = self.at(pin.net, Kind.INDUCTOR) if not self.is_supply(pin.net) else []
-            if through:
-                behind = through[0].other(pin.net)
-                own = [other for other in part.pins if other.net is behind]
-                if pin in outputs and any(p not in feedback and p not in outputs for p in own):
-                    continue  # the coil between the switch pin and this output
-                coil = pin
-                if any(p in inputs or p in switches for p in own):
-                    nets = [net for net in nets if net is not pin.net]  # a boost converter
-                else:
-                    nets = [behind]
-                break
+            if self.is_supply(pin.net):
+                continue
+            behind = next(
+                (e.other(net) for net in self.joined(pin.net) for e in self.at(net, Kind.INDUCTOR)),
+                None,
+            )
+            if behind is None:
+                continue
+            own = [other for other in part.pins if other.net is behind]
+            senses = any(p not in feedback and p not in outputs for p in own)
+            if pin in outputs and senses:
+                continue  # the coil between the switch pin and this output
+            coil = pin
+            if any(p in inputs or p in switches for p in own):
+                nets = [net for net in nets if net is not pin.net]  # a boost converter
+            elif not (outputs and senses):  # some chips measure the current behind the coil
+                nets = [behind]
+            break
         named_in = [pin for pin in inputs if "IN" in clean(pin.name)]
         if named_in:
             inputs = named_in  # VCC is the internal supply then
@@ -248,7 +267,7 @@ class Circuit:
         names = net.power_names or net.labels
         grounded = {id(pin.part) for pin in net.pins if is_ground(pin.name)}
         supplied = {id(pin.part) for pin in net.pins if is_main_supply_pin(pin.name, pin.kind)}
-        if any(is_ground(name) for name in names):
+        if any(is_ground(name) or clean(name) == "PE" for name in names):
             # Some people call the positive rail VSS.
             wrong_name = all("VSS" in clean(name) for name in names)
             return not (wrong_name and len(supplied) > len(grounded))
@@ -288,7 +307,7 @@ class Circuit:
         rails = [name for name in names if is_supply(name) and _RAIL_NAME.match(clean(name))]
         if grounds and rails:
             return [grounds[0], rails[0]]
-        by_volts = {volts: name for name in rails if (volts := parse_voltage(name))}
+        by_volts = {volts: name for name in rails if (volts := rail_voltage(name))}
         if by_volts and max(by_volts) > 1.1 * min(by_volts):
             return [by_volts[min(by_volts)], by_volts[max(by_volts)]]
         return []
@@ -331,10 +350,20 @@ class Circuit:
         """The rail a net belongs to: across ferrites, fuses, 0 ohm links and closed jumpers."""
         return self.reach(net, self.is_tie, stop_at_rails=False)
 
+    def _is_low(self, element: Element) -> bool:
+        """A tie or a resistor of a few ohms."""
+        return self.is_tie(element) or (
+            element.kind is Kind.RESISTOR and element.value is not None and element.value <= 10
+        )
+
     def near(self, net: Net) -> list[Net]:
-        """Like ``tied``, but also across coils, switches and open jumpers."""
+        """Like ``tied``, but also across coils, switches, open jumpers and a few ohms."""
         kinds = (Kind.JUMPER, Kind.SWITCH, Kind.INDUCTOR)
-        return self.reach(net, lambda e: e.kind in kinds or self.is_tie(e), stop_at_rails=False)
+        return self.reach(net, lambda e: e.kind in kinds or self._is_low(e), stop_at_rails=False)
+
+    def joined(self, net: Net) -> list[Net]:
+        """The nets that belong to a switched node: across fuses, ties and a few ohms."""
+        return [n for n in self.reach(net, self._is_low) if n is net or not self.is_rail(n)]
 
     def line(self, net: Net) -> list[Net]:
         """A signal line: the net and what follows small series resistors, jumpers and coils."""
@@ -415,7 +444,7 @@ class Circuit:
             if self.is_ground(net):
                 found[id(net)] = 0.0
             elif self.is_supply(net) or self.is_negative(net):
-                named = {parse_voltage(name) for name in (net.power_names or net.labels)} - {None}
+                named = {rail_voltage(name) for name in (net.power_names or net.labels)} - {None}
                 if len(named) == 1:
                     volts = named.pop()
                     if volts is not None:
@@ -487,9 +516,15 @@ class Circuit:
             and not pin.name.startswith("~{")
             and not self.is_open(pin)
         ]
+        if any(pin.kind == "power_in" for pin in pins):
+            # The analog input of a converter is also called VIN.
+            pins = [p for p in pins if p.kind != "input" or not _ANALOG_IN.fullmatch(clean(p.name))]
         if any(_HIGH_SIDE.fullmatch(clean(pin.name)) for pin in part.pins):
             # Half-bridge drivers call the switched node VS.
             pins = [pin for pin in pins if not re.fullmatch(r"VS\w?", clean(pin.name))]
+        if any(_CELL.fullmatch(clean(pin.name)) for pin in part.pins):
+            # V5 is the fifth cell of a battery here.
+            pins = [pin for pin in pins if not re.fullmatch(r"V\d", clean(pin.name))]
         return pins
 
     @staticmethod

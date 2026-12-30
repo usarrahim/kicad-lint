@@ -70,17 +70,19 @@ _BY_SYMBOL: list[tuple[Kind, re.Pattern[str]]] = [
         _words(
             r"arduino_?(?:uno|nano|mega|micro|pro|leonardo|due|zero|mkr)|raspberry_?pi_?pico"
             r"|^pico(?:_?2)?(?:_?w)?$"
-            r"|rp2040[-_ ]?zero|nodemcu|dev_?(?:kit|board|module)|xiao|pro_?micro|nice_?nano|teensy"
+            r"|rp2040[-_ ]?zero|nodemcu|dev_?(?:kit|board|module)|xiao|teensy"
+            r"|pro[-_ ]?micro|nice[-_! ]{0,2}nano"
             r"|black_?pill|blue_?pill|esp32-?cam|mikroe|_click|daisy|pololu|dc-dc-|radxa_cm|^cm[345]|compute_?module"
             r"|jetson|feather|super_?mini|wemos|^d1_mini|nucleo|trinket|qt_?py|stepstick|breakout"
             r"|raspberrypi-zero|^hlk-|hc-?sr0|dfplayer|_module$|^module|elite-?[cp]i?|kb2040"
-            r"|sea-?picro|bonsai|itsybitsy|lolin|ttgo"
+            r"|sea-?picro|bonsai|itsybitsy|lolin|ttgo|(?:^|[-_ ])stamp(?![a-z])|^wt32"
+            r"|^m5stack|^m5stamp|^lilygo|^heltec|^mh-cd42"
         ),
     ),
     (
         Kind.CONNECTOR,
         _words(
-            r"^conn(?:_|ector|$)|screw_?terminal|barrel_?jack|audio_?jack|^type[-_ ]?c|hdmi"
+            r"^conn(?:_|$)|connector|screw_?terminal|barrel_?jack|audio_?jack|^type[-_ ]?c|hdmi"
             r"|^usb[-_ ]?(?:[abc3]|micro|mini|otg)(?![a-z]*lc)|rj-?45|rj-?11|^sma(?:_|-|$|\d)|coax"
             r"|sd_?card|header|_?terminal|^fpc|^ffc|^jst"
             r"|^d[abe]\d+_|raspberry_pi_(?:\d|b|gpio)|pogo|edge_?connector|u\.?fl|ipex|^jack|dc_?jack"
@@ -102,7 +104,7 @@ _BY_SYMBOL: list[tuple[Kind, re.Pattern[str]]] = [
         Kind.PROTECTION,
         _words(
             r"usblc6|^srv05|^tpd\d|^prtr5v|^sp05\d|^sp30\d|^nup\d|^esda\d|^ip4\d{3}|^rclamp|^pesd\dv\d[lsu]\d"
-            r"|^tvs\d{3,4}|^usb6b|^cdsot|^sm712|^psm712|^ecmf|^tpdxe|^rlsd|^nzqa|^sn65220|^dvin"
+            r"|^emif\d|^tvs\d{3,4}|^usb6b|^cdsot|^sm712|^psm712|^ecmf|^tpdxe|^rlsd|^nzqa|^sn65220|^dvin"
         ),
     ),
     (
@@ -179,6 +181,7 @@ _BY_SYMBOL: list[tuple[Kind, re.Pattern[str]]] = [
 ]
 
 _MODULE = dict(_BY_SYMBOL)[Kind.MODULE]
+_CONNECTOR = _words(r"connector")
 
 _LIBRARIES = {
     "Connector": Kind.CONNECTOR,
@@ -277,6 +280,8 @@ _BOARD = re.compile(
     r"(?<!RF_)Module|PinHeader|PinSocket|Breakout|DEV_?KIT|(?:S2|S3|C3|C6|H2|RP\d{4})[-_]?(?:ZERO|TINY)",
     re.IGNORECASE,
 )
+# Makers of ready-made boards. SparkFun-IC-Power_... is a chip from their Eagle library.
+_BOARD_MAKER = re.compile(r"adafruit|waveshare|pimoroni|sparkfun(?!-)", re.IGNORECASE)
 _BOARD_TEXT = re.compile(r"development (?:board|kit)|breakout|dev ?board|compute module", re.I)
 _RADIO_MODULE = re.compile(
     r"WROOM|WROVER|MINI-1|ESP-?(?:12|07|01)|MDBT|NINA|^E73|RAK\d|SX12|RFM\d", re.IGNORECASE
@@ -310,6 +315,8 @@ def kind_of(part: Part) -> Kind:
                 break
     elif _MODULE.search(symbol) or _MODULE.search(part.value):
         found = Kind.MODULE
+    elif _CONNECTOR.search(symbol):
+        found = Kind.CONNECTOR
 
     if found is Kind.LED and (powered or _CHIP_LIKE & {clean(pin.name) for pin in part.pins}):
         return Kind.CHIP  # addressable LEDs have a controller inside
@@ -343,9 +350,15 @@ def kind_of(part: Part) -> Kind:
             found = _ANY_PREFIX[prefix]
         elif pins > 4 and any(pin.kind in ("input", "output", "power_in") for pin in part.pins):
             found = Kind.CHIP
-    if found is Kind.CHIP and pins <= 18 and _DISPLAY.search(f"{symbol} {part.value}"):
+    if found is Kind.CHIP and (
+        library.startswith("Display_") or (pins <= 18 and _DISPLAY.search(f"{symbol} {part.value}"))
+    ):
         return Kind.MODULE
-    is_board = _BOARD.search(part.footprint) or _BOARD_TEXT.search(part.description)
+    is_board = (
+        _BOARD.search(part.footprint)
+        or _BOARD_TEXT.search(part.description)
+        or _BOARD_MAKER.search(f"{symbol} {part.value}")
+    )
     if found is Kind.CHIP and is_board and not _RADIO_MODULE.search(symbol):
         return Kind.MODULE
     if found is Kind.INDUCTOR and re.search(

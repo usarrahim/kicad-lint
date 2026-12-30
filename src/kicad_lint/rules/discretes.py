@@ -10,6 +10,7 @@ from ..finding import Problem
 from ..kinds import Kind
 from ..model import Net, Part, Pin
 from ..names import clean, is_supply
+from ..parts import part_numbers
 from ..values import say_volts
 from . import ERROR, WARNING, listed, rule
 
@@ -100,6 +101,8 @@ def reversed_polarity(circuit: Circuit) -> Iterator[Problem]:
         if e.shorted:
             continue
         if e.kind is Kind.CAPACITOR and _POLARISED.search(e.part.symbol_name):
+            if _CERAMIC.search(e.part.footprint):
+                continue  # wrong symbol, but nothing happens
             plus, minus = _capacitor_ends(e)
             if plus is None or minus is None:
                 continue
@@ -114,11 +117,17 @@ def reversed_polarity(circuit: Circuit) -> Iterator[Problem]:
                     fix="Turn it round.",
                 )
         elif e.kind in (Kind.DIODE, Kind.ZENER, Kind.TVS) and e.oriented:
-            if _is_positive(circuit, e.a.net) and circuit.is_ground(e.b.net):
+            one_way = is_one_way(e.part)
+            if (
+                one_way is not False
+                and _is_positive(circuit, e.a.net)
+                and circuit.is_ground(e.b.net)
+            ):
                 yield Problem(
                     f"{e.part.ref} conducts from {e.a.net.title} straight to {e.b.net.title}.",
                     (e.part, e.a.net, e.b.net),
                     fix="Turn it round.",
+                    severity=ERROR if one_way else WARNING,
                 )
         elif (
             e.kind is Kind.LED
@@ -126,11 +135,51 @@ def reversed_polarity(circuit: Circuit) -> Iterator[Problem]:
             and _pulled(circuit, e.a.net, e) == "GND"
             and _pulled(circuit, e.b.net, e) == "rail"
         ):
+            at_input = _is_at_the_input(circuit, e)
             yield Problem(
-                f"{e.part.ref} never lights: its anode goes to ground and its cathode to a supply.",
+                f"{e.part.ref} never lights: its anode goes to ground and its cathode to a supply."
+                + (" That is fine if it warns of a reversed input." if at_input else ""),
                 (e.part, e.a.net, e.b.net),
                 fix="Turn it round.",
+                severity=WARNING if at_input else None,
             )
+
+
+def _is_at_the_input(circuit: Circuit, led: Element) -> bool:
+    """Whether an LED sits between the pins of a connector and does not see the chips."""
+    rails = [next((rail for rail, _ in circuit.pulls(net)), net) for net in (led.a.net, led.b.net)]
+    plugged = all(
+        any(circuit.kind(pin.part) in (Kind.CONNECTOR, Kind.BATTERY) for pin in circuit.pins(rail))
+        for rail in rails
+    )
+    return plugged and not any(
+        circuit.kind(pin.part) is Kind.CHIP and circuit.is_supply_pin(pin)
+        for rail in rails
+        for pin in circuit.pins(rail)
+    )
+
+
+# Protection diodes that conduct in both directions. Many people draw them with the usual symbol.
+_BOTH_WAYS = re.compile(
+    r"^\w*\d(?:[.V]\d+)?CA(?!P)|^ESD\d?[A-Z]*?[579]B|^PESD\d+\w*?\dB|^PESD\dCAN|^SD\d\dC|^TPD\dE\w*?B\d"
+    r"|^CDSO\w+-T\d+L?C|^L?ESD\w*?\d(?:\.\d)?CA?T|^ESD[34]\dB?1|\bBI(?:DI\w*|-DI\w*)?\b"
+)
+_ONE_WAY = re.compile(
+    r"^(?:SM(?:[ABCF]|[ABCD]J|DJ)|P[46]KE|P[46]SM[ABJ]|1\.5(?:KE|SMC)|T?P?SM[ABC]|5KP)J?\d+(?:\.\d+)?A"
+    r"|^ESD5Z|^ESD9[LX]|^PESD\d+\w*?\dU|^TPD\dE\w*?U\d"
+)
+
+
+def is_one_way(part: Part) -> bool | None:
+    """Whether a diode conducts in one direction only. None for a TVS diode of an unknown type."""
+    names = [clean(name) for name in part_numbers(part)]
+    if any(_BOTH_WAYS.search(name) for name in names) or _BOTH_WAYS.search(clean(part.description)):
+        return False
+    guard = _GUARD.search(clean(f"{part.symbol} {part.value} {part.description}"))
+    return True if not guard or any(_ONE_WAY.search(name) for name in names) else None
+
+
+_GUARD = re.compile(r"TVS|ESD|TRANSIL|TRANSIENT|SUPPRESSOR|:?SM[ABCDF]+J\d|SMF\d|P[46]KE|P6SM|TPSM")
 
 
 def _is_positive(circuit: Circuit, net: Net) -> bool:
@@ -144,6 +193,9 @@ def _is_positive(circuit: Circuit, net: Net) -> bool:
 _POLARISED = re.compile(
     r"^(?:C_Polarized|CP\d?(?:_|$)|CP$|CP1|C_Tantal|CPOL|C_Elec)", re.IGNORECASE
 )
+
+
+_CERAMIC = re.compile(r"(?:^|:)C_(?:0201|0402|0603|0805|1206|1210)")
 
 
 def _capacitor_ends(e: Element) -> tuple[Pin | None, Pin | None]:

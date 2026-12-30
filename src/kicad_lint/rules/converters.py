@@ -32,7 +32,11 @@ def bootstrap_capacitor(circuit: Circuit) -> Iterator[Problem]:
         boot = boots[0]
         if part.value.upper().startswith("LMQ"):
             continue  # the capacitor is inside
-        targets = {id(net) for pin in switches for net in circuit.reach(pin.net, _is_small, False)}
+        targets = {
+            id(net)
+            for pin in switches
+            for net in (*circuit.reach(pin.net, _is_small, False), *circuit.joined(pin.net))
+        }
         near = circuit.reach(boot.net, _is_small, False)
         if any(id(e.other(n)) in targets for n in near for e in circuit.at(n, Kind.CAPACITOR)):
             continue
@@ -57,7 +61,8 @@ def missing_inductor(circuit: Circuit) -> Iterator[Problem]:
         ]
         if not switches or regulator.switch is not None or _POWER_MODULE.match(clean(part.value)):
             continue
-        if any(_is_magnetic(circuit, pin) for switch in switches for pin in switch.net.pins):
+        nets = [net for switch in switches for net in circuit.joined(switch.net)]
+        if any(_is_magnetic(circuit, pin) for net in nets for pin in net.pins):
             continue
         yield Problem(
             f"{switches[0].label} is a switch output, but no inductor is connected to it.",

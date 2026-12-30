@@ -13,6 +13,8 @@ from kicad_lint.regulators import fixed_output, part_output
         ("LM7805", 5.0),
         ("L78L12", 12.0),
         ("L7905CV", -5.0),
+        ("LM2940S-5.0", 5.0),
+        ("LM2990S-5.0", -5.0),
         ("XC6206P332MR", 3.3),
         ("ME6211C33M5G-N", 3.3),
         ("MCP1700T-3302E/TT", 3.3),

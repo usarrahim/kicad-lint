@@ -36,6 +36,8 @@ def made(ref: str, symbol: str, value: str = "", pins: str = "1 2", **more: str)
         ("NT1", "Device:NetTie_2", "tie", Kind.NET_TIE),
         ("K1", "Relay:G5V-1", "G5V-1", Kind.RELAY),
         ("F1", "Device:Polyfuse", "500mA", Kind.FUSE),
+        ("R1", "board-eagle-import:SparkFun-Resistors_10KOHM", "10k", Kind.RESISTOR),
+        ("D1", "board-eagle-import:SparkFun-LED_LED-RED0603", "RED", Kind.LED),
     ],
 )
 def test_two_pin_parts(ref: str, symbol: str, value: str, kind: Kind) -> None:
@@ -54,6 +56,13 @@ CHIP = "VDD:power_in GND:power_in SDA:bidirectional SCL:input ALERT:output"
         ("A1", "MCU_Module:Arduino_Nano", CHIP, Kind.MODULE),
         ("U1", "RF_Module:ESP32-WROOM-32", CHIP, Kind.CHIP),
         ("U1", "lib:ESP32-DevKitC", CHIP, Kind.MODULE),
+        ("U1", "own:nice!nano", CHIP, Kind.MODULE),
+        ("U1", "own:RP2040_Stamp", CHIP, Kind.MODULE),
+        ("U1", "own:adafruit_4816_bmp390", CHIP, Kind.MODULE),
+        ("U1", "own:SparkFun_TMC6300", CHIP, Kind.MODULE),
+        ("U1", "board-eagle-import:SparkFun-IC-Power_TPS63070", CHIP, Kind.CHIP),
+        ("DS1", "Display_Character:LCD-016N002L", CHIP, Kind.MODULE),
+        ("U1", "own:VIK_module_connector", CHIP, Kind.CONNECTOR),
         ("X1", "Oscillator:SG-8002CA", CHIP, Kind.CHIP),
         ("SW1", "Power_Switch:Load_Switch", "VIN GND EN VOUT", Kind.CHIP),
         ("SW1", "Switch:SW_SPDT", "A B C", Kind.SWITCH),

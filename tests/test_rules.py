@@ -438,6 +438,36 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         SUPPLY + "U2 SHT31 VDD=GND VSS=GND",
     ),
     (
+        "swapped-supply",
+        "motor driver with a logic supply called VSS",
+        None,
+        "",
+        SUPPLY + "U2 L298N VS=+5V VSS=+3V3 GND=GND\nC3 100nF +3V3 GND",
+    ),
+    (
+        "swapped-supply",
+        "return of a supply",
+        None,
+        "",
+        "J1 Conn_01x02 1=PWR_IN+ 2=PWR_IN-\nC1 1uF PWR_IN+ PWR_IN-\n"
+        "U1 INA180 VS=PWR_IN+ GND=PWR_IN- OUT=A",
+    ),
+    (
+        "no-supply",
+        "chip that makes its own 3.3 V",
+        None,
+        "",
+        SUPPLY + "U2 CH334P V5=+5V VDD33=$own GND=GND\nC3 1uF $own GND",
+    ),
+    (
+        "regulator-voltage",
+        "voltage that only the symbol tells",
+        "warning",
+        "U1 (AMS1117-3.3) gives 3.3 V, but feeds +5V.",
+        "J1 Conn_01x02 1=+12V 2=GND\nC1 10uF +12V GND\nC2 22uF +5V GND\n"
+        "U1 Regulator_Linear:AMS1117-3.3!LDO GND=GND VO=+5V VI=+12V",
+    ),
+    (
         "regulator-voltage",
         "within the tolerance of a rail name",
         "warning",
@@ -457,6 +487,34 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         None,
         "",
         SUPPLY.replace("C1 10uF +5V GND", "FB1 600R +5V VUSB\nC1 10uF VUSB GND"),
+    ),
+    (
+        "regulator-capacitors",
+        "capacitor behind a resistor of a few ohms",
+        None,
+        "",
+        SUPPLY.replace("C1 10uF +5V GND", "R1 1R +5V $in\nC1 10uF $in GND"),
+    ),
+    (
+        "regulator-capacitors",
+        "regulator that needs none",
+        None,
+        "",
+        "J1 Conn_01x02 1=+5V 2=GND\nU1 TLV73333PDBV IN=+5V GND=GND OUT=+3V3\nR1 1k +3V3 GND",
+    ),
+    (
+        "missing-decoupling",
+        "unused bank of an FPGA",
+        None,
+        "",
+        MCU.format("VCCO_1:power_in=$bank IO1=$bank"),
+    ),
+    (
+        "missing-decoupling",
+        "radio amplifier fed through a coil",
+        None,
+        "",
+        SUPPLY + "L1 15nH +3V3 $rf\nU2 PGA-103 VDD=$rf GND=GND IN=A\nC3 100pF $rf B",
     ),
     (
         "missing-decoupling",
@@ -479,6 +537,20 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "",
         SUPPLY + "J2 Conn_01x02 1=VISO 2=GNDISO\nC3 1uF VISO GNDISO\n"
         "U2 ISO1540 VCC1=+3V3 GND1=GND VCC2=VISO GND2=GNDISO",
+    ),
+    (
+        "split-ground",
+        "joined by a net tie that nobody fits",
+        None,
+        "",
+        MCU.format("VSSA=AGND") + "R1 1k AGND A\nNT1 tie AGND GND",
+    ),
+    (
+        "split-ground",
+        "ground of a PLL that stays open",
+        None,
+        "",
+        MCU.format("GNDPLL=GNDPLL") + "C3 100nF $pll GNDPLL",
     ),
     (
         "wrong-rail",
@@ -518,6 +590,21 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         MCU.format("PB6=SCL PB7=SDA PB8=CS") + f"U3 BMP280 {SENSOR} SDA=SDA SCL=SCL CSB=CS",
     ),
     (
+        "i2c-pull-up",
+        "pull-ups that the controller switches",
+        None,
+        "",
+        MCU.format("PB6=SCL PB7=SDA PB8=PULL")
+        + f"U3 SHT31 {SENSOR} SDA=SDA SCL=SCL\nR1 4.7k SDA PULL\nR2 4.7k SCL PULL",
+    ),
+    (
+        "i2c-pull-up",
+        "port with pull-ups inside the sensor",
+        None,
+        "",
+        MCU.format("") + f"U3 STCC4 {SENSOR} SDA_C=$d SCL_C=$c\nU4 SHT41 {SENSOR} SDA=$d SCL=$c",
+    ),
+    (
         "swapped-lines",
         "data lines of a USB port",
         "error",
@@ -530,6 +617,22 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         None,
         "",
         SUPPLY + f"U2 BQ24157 {SENSOR} D+=DP D-=DM\nJ2 USB_A VBUS=+5V D+=J D-=J GND=GND",
+    ),
+    (
+        "swapped-label",
+        "both lines give one finding",
+        "error",
+        "SCL goes to U3 pin 3 (SDA) and SDA goes to U3 pin 4 (SCL).",
+        MCU.format("PB6=SCL PB7=SDA")
+        + f"U3 SHT31 {SENSOR} SDA=SCL SCL=SDA\nR1 4.7k +3V3 SDA\nR2 4.7k +3V3 SCL",
+    ),
+    (
+        "swapped-uart",
+        "bus driver names its pins after the controller",
+        None,
+        "",
+        MCU.format("USART1_TX:output=TX USART1_RX:input=RX")
+        + f"U3 SN65HVD230 {SENSOR} TXD:output=TX RXD:input=RX CANH=H CANL=L",
     ),
     (
         "i2c-address",
@@ -587,6 +690,34 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "",
         "J1 Conn_01x03 1=-12V 2=GND 3=+12V\nCP1 100uF GND -12V\nCP2 100uF +12V GND",
     ),
+    (
+        "reversed-polarity",
+        "TVS diode for both directions",
+        None,
+        "",
+        SUPPLY + "D1 Diode:SMAJ12CA +5V GND",
+    ),
+    (
+        "reversed-polarity",
+        "TVS diode of an unknown type",
+        "warning",
+        "D1 conducts from +5V straight to GND.",
+        SUPPLY + "D1 Device:D_TVS +5V GND",
+    ),
+    (
+        "reversed-polarity",
+        "ceramic capacitor with the wrong symbol",
+        None,
+        "",
+        SUPPLY + "C3 Device:C_Polarized!10uF@Capacitor_SMD:C_0805_2012Metric GND +5V",
+    ),
+    (
+        "reversed-polarity",
+        "lamp for a reversed input",
+        "warning",
+        "That is fine if it warns of a reversed input.",
+        SUPPLY + "J2 Conn_01x02 1=VIN 2=GND\nC3 1uF VIN GND\nLED1 red GND $led\nR1 1k $led VIN",
+    ),
     ("shorted-part", "a bridge of 0 ohm", None, "", SUPPLY + "R1 0R GND GND"),
     (
         "base-resistor",
@@ -601,6 +732,22 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         None,
         "",
         buck("TPS54202", "BOOT=$boot") + "R3 10 $boot $b\nC3 100nF $b $sw",
+    ),
+    (
+        "bootstrap-capacitor",
+        "switch output behind a fuse",
+        None,
+        "",
+        BUCK.replace("L1 10uH $sw +5V", "F1 2A $sw $f\nL1 10uH $f +5V").replace(
+            "$boot $sw", "$boot $f"
+        ),
+    ),
+    (
+        "missing-inductor",
+        "coil behind a fuse",
+        None,
+        "",
+        BUCK.replace("L1 10uH $sw +5V", "F1 2A $sw $f\nL1 10uH $f +5V"),
     ),
     (
         "catch-diode",
@@ -636,6 +783,13 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "error",
         "J2 pin 3 (CC1) has 10 kΩ to ground instead of 5.1 kΩ.",
         USB_C.format("$1", "$2") + "R1 10k $1 GND\nR2 10k $2 GND",
+    ),
+    (
+        "usb-c-cc",
+        "two resistors in parallel",
+        None,
+        "",
+        USB_C.format("$1", "$2") + "R1 10k $1 GND\nR2 10k $1 GND\nR3 10k $2 GND\nR4 10k $2 GND",
     ),
     (
         "usb-c-cc",
@@ -717,6 +871,13 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "C2 1uF +3V3 GND\nR1 240 +3V3 $adj\nR2 760 $adj GND",
     ),
     (
+        "feedback-divider",
+        "voltage as a note behind the name",
+        None,
+        "",
+        BUCK.replace("U1 TPS54202", "U1 Regulator_Switching:TPS54202!TPS54202_5V_out"),
+    ),
+    (
         "regulator-headroom",
         "input below the output",
         "error",
@@ -779,6 +940,13 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "error",
         "U2 pin 5 (IO45) is held high at reset",
         ESP32_S3.format("N8", "$a", "") + "R1 10k +3V3 $a",
+    ),
+    (
+        "esp32-strapping",
+        "S3 module with extra memory",
+        None,
+        "",
+        ESP32_S3.format("N16R8", "$a", "") + "R1 10k +3V3 $a",
     ),
     (
         "esp32-flash-pins",
@@ -928,6 +1096,13 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         None,
         "",
         LAMP + "J2 Conn_01x02 1=-5V 2=GND\nR5 1k $e -5V\nQ1 MMBT3904 B=$b C=GND E=$e",
+    ),
+    (
+        "reversed-transistor",
+        "equal transistors give one finding",
+        "error",
+        "Q1 and Q2 (AO3400A): the drain is on GND and the source on Net-(load) and FAN.",
+        LAMP + "R5 47 +5V FAN\nQ1 AO3400A G=PWM S=$load D=GND\nQ2 AO3400A G=PWM S=FAN D=GND",
     ),
     (
         "gate-drive",

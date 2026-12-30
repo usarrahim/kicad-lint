@@ -10,7 +10,8 @@ from ..circuit import Circuit
 from ..finding import Problem
 from ..kinds import Kind
 from ..model import Net, Part, Pin
-from ..names import clean, is_ground
+from ..names import clean, is_ground, rail_voltage
+from ..regulators import fixed_output
 from ..values import parse_voltage, say_volts
 from . import ERROR, INFO, WARNING, listed, rule
 
@@ -124,6 +125,9 @@ def swapped_supply(circuit: Circuit) -> Iterator[Problem]:
     """The supply pin of a chip is on ground, or its ground pin is on a supply rail."""
     for part in circuit.of_kind(Kind.CHIP, Kind.MODULE):
         grounds = [pin for pin in part.pins if is_ground(pin.name) and not circuit.is_open(pin)]
+        names = {clean(pin.name) for pin in part.pins}
+        if {"GND", "VS", "VSS"} <= names:  # the motor drivers of ST call the logic supply VSS
+            grounds = [pin for pin in grounds if clean(pin.name) != "VSS"]
         supplies = circuit.supply_pins(part)
         high = [p for p in grounds if circuit.is_supply(p.net) and not circuit.shorted_names(p.net)]
         low = [p for p in supplies if circuit.is_ground(p.net) and not circuit.shorted_names(p.net)]
@@ -155,7 +159,7 @@ def regulator_voltage(circuit: Circuit) -> Iterator[Problem]:
             name: volts
             for member in circuit.tied(net)
             for name in (member.power_names or member.labels)
-            if (volts := parse_voltage(name))
+            if (volts := rail_voltage(name))
         }
         if len(set(names.values())) != 1:
             continue
@@ -163,16 +167,22 @@ def regulator_voltage(circuit: Circuit) -> Iterator[Problem]:
         if abs(volts - regulator.fixed) <= 0.05 * abs(volts):
             continue
         part = regulator.part
+        written = fixed_output(part.value) is not None
+        close = abs(volts - regulator.fixed) <= 0.12 * abs(volts)
         yield Problem(
-            f"{part.ref} ({part.value}) gives {say_volts(regulator.fixed)}, but feeds {name}.",
+            f"{part.ref} ({part.value if written else part.symbol_name}) gives "
+            f"{say_volts(regulator.fixed)}, but feeds {name}.",
             (part, net),
             fix=f"Use the {say_volts(volts)} version, or rename the rail.",
-            severity=WARNING if abs(volts - regulator.fixed) <= 0.12 * abs(volts) else ERROR,
+            severity=ERROR if written and not close else WARNING,
         )
 
 
 # Converters in a case, with the capacitors inside.
 _ENCAPSULATED = re.compile(r"TSRN?[_ -]?\d|R-?78|OKI-78|V78|K78|TMR|MEE|MEZ|NME|B0505|B\d{4}S|HLK")
+# Regulators that are stable without any capacitor.
+_CAPACITOR_FREE = re.compile(r"TLV733|TPS73[126]\d\d")
+_LED_DRIVER = re.compile(r"led.?driver", re.IGNORECASE)
 
 
 @rule("regulator-capacitors", "Regulator without an input or output capacitor", ERROR)
@@ -182,6 +192,11 @@ def regulator_capacitors(circuit: Circuit) -> Iterator[Problem]:
         part = regulator.part
         if part.symbol.startswith("Converter_DCDC") or _ENCAPSULATED.match(part.value.upper()):
             continue
+        if _CAPACITOR_FREE.match(part.value.upper()):
+            continue
+        lights = _LED_DRIVER.search(f"{part.symbol} {part.description}") or any(
+            circuit.at(net, Kind.LED) for net in regulator.outputs
+        )
         classic = re.search(r"7[89][LM]?\d\d|LM3[135]\d", part.value.upper()) is not None
 
         def bare(net: Net, part: Part = part) -> bool:
@@ -191,7 +206,7 @@ def regulator_capacitors(circuit: Circuit) -> Iterator[Problem]:
 
         for net in regulator.outputs:
             sensed = any(e.value and e.value < 100 for e in circuit.at(net, Kind.RESISTOR))
-            if bare(net) and not (sensed and regulator.feedback):  # a current source
+            if bare(net) and not (sensed and regulator.feedback) and not lights:  # current sources
                 yield Problem(
                     f"No capacitor at the output of {part.ref} ({part.value}).",
                     (part, net),
@@ -222,6 +237,12 @@ def missing_decoupling(circuit: Circuit) -> Iterator[Problem]:
             net = pin.net
             if circuit.is_ground(net) or circuit.shorted_names(net):
                 continue
+            if all(other.part is part for other in net.pins) and not all(
+                circuit.is_supply_pin(other) for other in net.pins
+            ):
+                continue  # an unused bank of an FPGA
+            if any(e.value and e.value < 1e-6 for e in circuit.at(net, Kind.INDUCTOR)):
+                continue  # the output of a radio amplifier gets its supply through a coil
             group = circuit.tied(net)
             if circuit.capacitors_to_ground(group, part):
                 continue
@@ -268,7 +289,8 @@ def split_ground(circuit: Circuit) -> Iterator[Problem]:
             continue
         pins: dict[int, Pin] = {}
         for pin in part.pins:
-            if is_ground(pin.name) and id(pin.net) in group_of:
+            # Lattice wants the ground of the PLL to be connected inside the chip only.
+            if is_ground(pin.name) and "PLL" not in clean(pin.name) and id(pin.net) in group_of:
                 pins.setdefault(group_of[id(pin.net)], pin)
         key = tuple(sorted(pins))
         if len(pins) < 2 or key in told:

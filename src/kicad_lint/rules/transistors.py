@@ -14,7 +14,7 @@ from ..model import Net, Part, Pin
 from ..names import clean
 from ..values import say_volts
 from . import ERROR, INFO, WARNING, listed, rule
-from .discretes import chip_voltage, is_stiff
+from .discretes import chip_voltage, is_one_way, is_stiff
 
 _WORDS = {
     "G": "gate",
@@ -63,6 +63,7 @@ def wrong_pinout(circuit: Circuit) -> Iterator[Problem]:
             and names["1"] in ("A", "ANODE", "+")
             and names["2"] in ("K", "C", "CATHODE", "-")
             and _CATHODE_FIRST.fullmatch(part.footprint)
+            and is_one_way(part) is not False
         ):
             diodes[part.value, part.symbol_name, part.footprint].append(part)
     for (value, _, footprint), parts in diodes.items():
@@ -72,6 +73,7 @@ def wrong_pinout(circuit: Circuit) -> Iterator[Problem]:
             tuple(pin for part in parts for pin in part.pins),
             fix="Use a symbol with the cathode on pin 1, like the ones in the library of KiCad.",
             evidence="footprints of the KiCad library",
+            severity=ERROR if is_one_way(parts[0]) else WARNING,
         )
 
 
@@ -95,6 +97,7 @@ def reversed_transistor(circuit: Circuit) -> Iterator[Problem]:
     """Drain and source, or collector and emitter, are swapped."""
     if any(circuit.is_negative(net) for net in circuit.design.nets):
         return  # below ground this is the right way round
+    groups: dict[tuple[str, int], list[tuple[Pin, Pin]]] = defaultdict(list)
     for part in circuit.of_kind(Kind.TRANSISTOR):
         found = transistors.roles(part)
         if not found or not _is_turned(circuit, part, found):
@@ -114,17 +117,22 @@ def reversed_transistor(circuit: Circuit) -> Iterator[Problem]:
             or not (driven or pulled_down)  # protection against reversed polarity
         ):
             continue
-        fet = "G" in found
+        groups[part.value, id(high.net)].append((high, low))
+    for (value, _), pairs in groups.items():
+        high, low = pairs[0]
+        fet = clean(high.name).startswith("D")
+        upper, lower = ("drain", "source") if fet else ("collector", "emitter")
+        ends = listed(list(dict.fromkeys(pin.net.title for _, pin in pairs)))
         yield Problem(
-            f"{part.ref} ({part.value}): the {_WORDS['D' if fet else 'C']} is on {high.net.title}"
-            f" and the {_WORDS['S' if fet else 'E']} on {low.net.title}. "
+            f"{listed([pin.part.ref for pin, _ in pairs])} ({value}): the {upper} is on"
+            f" {high.net.title} and the {lower} on {ends}. "
             + (
                 "The diode inside the transistor conducts all the time."
                 if fet
                 else "It hardly switches this way round."
             ),
-            (high, low),
-            fix=f"Swap the {'drain and the source' if fet else 'collector and the emitter'}.",
+            tuple(pin for pair in pairs for pin in pair),
+            fix=f"Swap the {upper} and the {lower}.",
         )
 
 

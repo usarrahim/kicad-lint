@@ -149,15 +149,15 @@ def parse_voltage(name: str) -> float | None:
         return None
     found: set[float] = set()
 
-    def note(sign: str, volts: float) -> str:
-        found.add(-volts if sign == "-" else volts)
+    def note(match: re.Match[str], volts: float) -> str:
+        before = match.string[: match.start()][-1:]
+        # The dash in OUT-5V is no minus sign.
+        found.add(-volts if match[1] == "-" and not before.isalnum() else volts)
         return " "
 
-    rest = _INSERTED_VOLTS.sub(lambda m: note(m[1], float(f"{m[2]}.{m[3]}")), name)
-    rest = _POINT_VOLTS.sub(
-        lambda m: note(m[1] or "", float(f"{m[2] or m[5]}.{m[3] or m[6]}")), rest
-    )
-    _PLAIN_VOLTS.sub(lambda m: note(m[1], float(m[2].replace(",", "."))), rest)
+    rest = _INSERTED_VOLTS.sub(lambda m: note(m, float(f"{m[2]}.{m[3]}")), name)
+    rest = _POINT_VOLTS.sub(lambda m: note(m, float(f"{m[2] or m[5]}.{m[3] or m[6]}")), rest)
+    _PLAIN_VOLTS.sub(lambda m: note(m, float(m[2].replace(",", "."))), rest)
     return found.pop() if len(found) == 1 else None
 
 

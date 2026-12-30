@@ -10,8 +10,9 @@ from ..circuit import Circuit, Element, Source
 from ..finding import Problem, Severity
 from ..kinds import Kind
 from ..model import Net, Part, Pin
-from ..names import clean, is_negative
+from ..names import clean, is_negative, rail_voltage
 from ..parts import Level, PartData, data_for
+from ..regulators import fixed_output
 from ..values import parse_voltage, say_ohms, say_volts
 from . import ERROR, INFO, WARNING, listed, rule
 
@@ -117,7 +118,7 @@ def feedback_divider(circuit: Circuit) -> Iterator[Problem]:
             volts
             for member in circuit.tied(output)
             for name in (member.power_names or member.labels)
-            if (volts := parse_voltage(name))
+            if (volts := rail_voltage(name))
         }
         paths = _dividers(circuit, pin.net)
         if len(names) != 1 or not paths or len(paths) != 2:
@@ -127,8 +128,10 @@ def feedback_divider(circuit: Circuit) -> Iterator[Problem]:
         below = [ohms for net, ohms in paths.values() if circuit.is_ground(net)]
         if len(above) != 1 or len(below) != 1:
             continue
-        # The fixed versions compare the pin with their full output voltage.
-        wanted, ref = names.pop(), regulator.fixed or data.ref.volts
+        # The fixed versions compare the pin with their full output voltage. In "TPS61023 5V" the
+        # voltage is no part of the name, only a note.
+        fixed = fixed_output(part.value.split()[0]) if part.value.strip() else regulator.fixed
+        wanted, ref = names.pop(), fixed or data.ref.volts
         if data.ref_to == "output":
             volts = ref * (1 + below[0] / above[0])
         else:
@@ -136,7 +139,7 @@ def feedback_divider(circuit: Circuit) -> Iterator[Problem]:
         error = abs(volts - wanted) / abs(wanted)
         if error <= 0.08:
             continue
-        version = f" the fixed {say_volts(ref)} version" if regulator.fixed else ""
+        version = f" the fixed {say_volts(ref)} version" if fixed else ""
         yield Problem(
             f"{part.ref} ({part.value}) is{version} set to {say_volts(volts)} by its feedback "
             f"resistors, but the rail is called {output.title}. There are {say_ohms(above[0])} to "
