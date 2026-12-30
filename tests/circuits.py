@@ -7,6 +7,8 @@ Every line is a part: reference, value and then its pins::
 
 Parts with two pins list their nets. A diode or LED starts with the anode, a polarised capacitor
 (``CP1``) with the plus side. An underscore in the value of such a part stands for a space.
+``Q1 BC847@SOT-23 B=...`` gives a part a footprint, also with a library: ``@LED_SMD:LED_0603``.
+``Transistor_BJT:BC161!BC338`` is the symbol BC161 with the value BC338.
 Chips name their pins, and ``name:kind`` sets the electrical type. ``GPIO0..GPIO9=`` writes ten
 unconnected pins. Nets that start with a dollar sign have no name, ``+3V3|+5V`` is one net with
 two names, and an empty net is an unconnected pin.
@@ -84,9 +86,12 @@ def design(text: str) -> Design:
     for line in filter(str.strip, text.splitlines()):
         ref, value, *pins = line.split()
         prefix = re.match(r"[A-Z]+", ref)[0]  # type: ignore[index]
+        value, _, package = value.partition("@")
+        footprint = package if ":" in package else f"Package:{package}" if package else ""
         library, _, name = value.rpartition(":")
+        name, _, other = name.partition("!")
         if "=" in pins[0]:
-            part = Part(ref, name, f"{library or 'test'}:{name}")
+            part = Part(ref, other or name, f"{library or 'test'}:{name}", footprint)
             for number, item in enumerate(_written_out(pins), 1):
                 label, _, target = item.partition("=")
                 label, _, kind = label.partition(":")
@@ -94,7 +99,7 @@ def design(text: str) -> Design:
                 part.pins.append(pin)
         else:
             symbol, *names = _TWO_PINS[prefix]
-            part = Part(ref, value.replace("_", " "), symbol)
+            part = Part(ref, value.replace("_", " "), symbol, footprint)
             numbers = ("2", "1") if prefix in ("D", "LED") else ("1", "2")
             for number, label, target in zip(numbers, names, pins, strict=False):
                 part.pins.append(Pin(part, number, label, "passive", net(target)))

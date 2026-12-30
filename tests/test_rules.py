@@ -54,6 +54,10 @@ C2 10uF BAT+ GND
 """
 
 
+# A transistor that switches a lamp of 5 V.
+LAMP = SUPPLY + "U2 MCU_ST:STM32G030F6 VDD=+3V3 VSS=GND PA0=PWM\nR3 1k PWM $b\nR4 47 +5V $load\n"
+
+
 def esp32(en: str = "EN", io12: str = "", io34: str = "", sd2: str = "") -> str:
     return ESP32.format(en, io12, io34).replace("!sd2", sd2) + ESP32_ENABLE
 
@@ -229,6 +233,32 @@ CASES: dict[str, tuple[str, str, str, str]] = {
         "D1 (SMAJ12A) stands off 12 V, but it is on a 24 V rail.",
         "J1 Conn_01x02 1=+24V 2=GND\nD1 SMAJ12A GND +24V",
         "J1 Conn_01x02 1=+24V 2=GND\nD1 SMAJ26A GND +24V",
+    ),
+    "wrong-pinout": (
+        "error",
+        "Q1 (MMBT3904): pins 1, 2, 3 are base, collector, emitter in the symbol, but base, "
+        "emitter, collector in the package SOT-23.",
+        LAMP + "Q1 MMBT3904@SOT-23 B=$b C=$load E=GND",
+        LAMP + "Q1 MMBT3904@SOT-23 B=$b E=GND C=$load",
+    ),
+    "reversed-transistor": (
+        "error",
+        "Q1 (AO3400A): the drain is on GND and the source on Net-(load). The diode inside",
+        LAMP + "Q1 AO3400A@SOT-23 G=PWM S=$load D=GND",
+        LAMP + "Q1 AO3400A@SOT-23 G=PWM S=GND D=$load",
+    ),
+    "wrong-transistor": (
+        "error",
+        "Q1: BC338 is an NPN transistor, but its symbol Q_PNP_CBE is another type.",
+        LAMP + "Q1 Transistor_BJT:Q_PNP_CBE!BC338 C=$load B=$b E=GND",
+        LAMP + "Q1 Transistor_BJT:Q_NPN_CBE!BC338 C=$load B=$b E=GND",
+    ),
+    "gate-drive": (
+        "info",
+        "Q1 (IRLB8721) may not switch on fully. U2 drives the gate, so the gate gets 3.3 V at "
+        "most. The on-resistance is only given for 4.5 V and more.",
+        LAMP + "Q1 IRLB8721 G=PWM D=$load S=GND",
+        LAMP + "Q1 AO3400A G=PWM D=$load S=GND",
     ),
     "bootstrap-capacitor": (
         "error",
@@ -828,6 +858,98 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         None,
         "",
         CHARGER.replace("TP4056", "Modules:TP4056_Module").format("R3 1.2k +5V $prog"),
+    ),
+    (
+        "wrong-pinout",
+        "generic transistor",
+        "warning",
+        "Q1 (Q_NMOS_GDS): pins 1, 2, 3 are gate, drain, source in the symbol, but gate, source,",
+        LAMP + "Q1 Q_NMOS_GDS@SOT-23 G=PWM D=$load S=GND",
+    ),
+    (
+        "wrong-pinout",
+        "TO-92, where every type has its own order",
+        "error",
+        "Q1 (BC547B): pins 1, 2, 3 are emitter, base, collector in the symbol, but collector,",
+        LAMP + "Q1 BC547B@TO-92_Inline E=GND B=$b C=$load",
+    ),
+    (
+        "wrong-pinout",
+        "TO-92 with an unknown type",
+        None,
+        "",
+        LAMP + "Q1 XY547@TO-92_Inline E=GND B=$b C=$load",
+    ),
+    (
+        "wrong-pinout",
+        "swapped wires that make up for the symbol",
+        None,
+        "",
+        LAMP + "Q1 MMBT2222A@SOT-23 B=$b C=GND E=$load",
+    ),
+    (
+        "wrong-pinout",
+        "junction FET",
+        None,
+        "",
+        LAMP + "Q1 MMBFJ201@SOT-23 D=$load S=GND G=$b",
+    ),
+    (
+        "wrong-pinout",
+        "LED with the anode on pin 1",
+        "error",
+        "D1 (RED): pin 1 is the anode in the symbol, but pad 1 of LED_0603 is the cathode.",
+        SUPPLY + "R3 1k +3V3 $a\nD1 Eagle:LED!RED@LED_SMD:LED_0603 A=$a K=GND",
+    ),
+    (
+        "wrong-pinout",
+        "LED with a footprint of its own",
+        None,
+        "",
+        SUPPLY + "R3 1k +3V3 $a\nD1 Eagle:LED!RED@own:LED_0603 A=$a K=GND",
+    ),
+    (
+        "reversed-transistor",
+        "protection against reversed polarity",
+        None,
+        "",
+        "J1 Conn_01x02 1=+5V 2=$minus\nQ1 AO3400A G=+5V S=GND D=$minus\nR1 1k +5V GND",
+    ),
+    (
+        "reversed-transistor",
+        "two transistors back to back",
+        None,
+        "",
+        LAMP + "Q1 AO3400A G=PWM S=$s D=GND\nQ2 AO3400A G=PWM S=$s D=$load",
+    ),
+    (
+        "reversed-transistor",
+        "negative supply",
+        None,
+        "",
+        LAMP + "J2 Conn_01x02 1=-5V 2=GND\nR5 1k $e -5V\nQ1 MMBT3904 B=$b C=GND E=$e",
+    ),
+    (
+        "gate-drive",
+        "threshold above the voltage of the output",
+        "warning",
+        "Q1 (IRF540N) may stay off. U2 drives the gate, so the gate gets 3.3 V at most, and the "
+        "threshold can be 4 V.",
+        LAMP + "Q1 IRF540N G=PWM D=$load S=GND",
+    ),
+    (
+        "gate-drive",
+        "P-channel MOSFET on a low supply",
+        "info",
+        "Q1 (AO3407) may not switch on fully. The source is on +3V3, so the gate gets 3.3 V",
+        LAMP + "Q1 AO3407 G=PWM S=+3V3 D=$out\nR5 1k $out GND",
+    ),
+    (
+        "gate-drive",
+        "gate pulled up to a higher supply",
+        None,
+        "",
+        LAMP + "Q1 IRF540N G=PWM D=$load S=GND\nR5 10k PWM +12V\nJ2 Conn_01x02 1=+12V 2=GND",
     ),
 ]
 

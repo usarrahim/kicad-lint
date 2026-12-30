@@ -31,6 +31,11 @@ class Threshold(NamedTuple):
     page: int
 
 
+class Order(NamedTuple):
+    pins: str
+    page: int
+
+
 @dataclass(frozen=True, slots=True)
 class PartData:
     """The limits of one part, or of one pin of it. See the comments in the table."""
@@ -45,6 +50,10 @@ class PartData:
     io_max: Level | None = None
     io_over: Level | None = None
     input_high: Threshold | None = None
+    type: str = ""
+    threshold: Level | None = None
+    drive: Level | None = None
+    to92: Order | None = None
     pins: tuple[tuple[str, PartData], ...] = field(default=(), repr=False)
 
     def source(self, page: int) -> str:
@@ -64,6 +73,9 @@ _KINDS: dict[str, Any] = {
     "io_max": Level,
     "io_over": Level,
     "input_high": Threshold,
+    "threshold": Level,
+    "drive": Level,
+    "to92": Order,
 }
 
 # Field names in which people keep the part number, without spaces and punctuation.
@@ -81,7 +93,7 @@ _BOARD = re.compile(
 def _read(entry: dict[str, Any], doc: str) -> PartData:
     values = {key: _KINDS[key](*entry[key]) for key in _KINDS if key in entry}
     pins = tuple((name, _read(own, doc)) for name, own in entry.get("pins", {}).items())
-    other = {key: entry[key] for key in ("ref_to", "diode") if key in entry}
+    other = {key: entry[key] for key in ("ref_to", "diode", "type") if key in entry}
     return PartData(doc, pins=pins, **values, **other)
 
 

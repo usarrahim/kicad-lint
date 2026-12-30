@@ -22,7 +22,7 @@ _STIFF = re.compile(
 )
 
 
-def _is_stiff(part: Part) -> bool:
+def is_stiff(part: Part) -> bool:
     return any(_STIFF.search(text) for text in (part.symbol, part.symbol_name, part.value))
 
 
@@ -84,7 +84,7 @@ def _source(circuit: Circuit, start: Net, led: Element) -> tuple[str, Net] | Non
         kind = circuit.kind(part)
         if kind is Kind.TRANSISTOR and clean(pins[0].name) in ("C", "D"):
             return "transistor", net
-        if kind is Kind.CHIP and _is_stiff(part) and pins[0].kind != "input":
+        if kind is Kind.CHIP and is_stiff(part) and pins[0].kind != "input":
             return "chip", net
         onward = [e for e in circuit.at(net) if e.part is part and _carries(circuit, e)]
         if len(onward) != 1:
@@ -224,7 +224,7 @@ def base_resistor(circuit: Circuit) -> Iterator[Problem]:
             pin
             for pin in others
             if circuit.kind(pin.part) is Kind.CHIP
-            and _is_stiff(pin.part)
+            and is_stiff(pin.part)
             and pin.kind in ("output", "bidirectional", "tri_state")
         ]
         if drivers and not circuit.at(base.net, Kind.RESISTOR) and len(others) == len(drivers):
@@ -304,8 +304,8 @@ def high_side_gate(circuit: Circuit) -> Iterator[Problem]:
                     "tri_state",
                 ):
                     continue
-                supply = _chip_voltage(circuit, pin.part)
-                if supply is None or not _is_stiff(pin.part) or volts - supply < 1.2:
+                supply = chip_voltage(circuit, pin.part)
+                if supply is None or not is_stiff(pin.part) or volts - supply < 1.2:
                     continue
                 yield Problem(
                     f"{part.ref} cannot turn off: its source is on {source.net.title}"
@@ -322,7 +322,7 @@ def high_side_gate(circuit: Circuit) -> Iterator[Problem]:
             break
 
 
-def _chip_voltage(circuit: Circuit, part: Part) -> float | None:
+def chip_voltage(circuit: Circuit, part: Part) -> float | None:
     """The highest supply voltage of a chip, if all its supplies are known."""
     volts = [circuit.voltage(pin.net) for pin in circuit.supply_pins(part)]
     known = [v for v in volts if v]

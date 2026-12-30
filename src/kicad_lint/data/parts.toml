@@ -16,6 +16,14 @@
 #   pins."NAME" = { ... }              limits of single pins, in place of those above; the name is
 #                                      a regular expression, and {} means that no limit is known
 #
+# Transistors have other keys. The voltages of P types are written without the minus sign.
+#
+#   type = "nmos"                      nmos, pmos, npn or pnp
+#   threshold = [volts, page]          highest gate threshold voltage
+#   drive = [volts, page]              lowest gate voltage for which the on-resistance is given;
+#                                      left out for small types that mostly switch signals
+#   to92 = ["EBC", page]               order of the pins in a TO-92 package
+#
 # "match" is a regular expression for the start of the part number. A digit must not follow it.
 # The first entry that fits is used.
 
@@ -2023,3 +2031,573 @@ match = "LM66200"
 doc = "Texas Instruments SLVSG04"
 supply = [1.6, 5.5, 4]
 supply_max = [6, 4]
+
+# --- field-effect transistors ---
+
+[[part]]
+match = "2N7000"
+doc = "onsemi NDS7002A/D Rev. 11"
+type = "nmos"
+threshold = [3, 2]
+to92 = ["SGD", 1]
+
+[[part]]
+match = "2N7002K"
+doc = "Diodes DS30896 Rev. 20-2"
+type = "nmos"
+threshold = [2.5, 3]
+
+[[part]]
+match = "2N7002"
+doc = "onsemi NDS7002A/D Rev. 11"
+type = "nmos"
+threshold = [2.5, 2]
+
+[[part]]
+match = "BSS138"
+doc = "onsemi BSS138/D Rev. 7"
+type = "nmos"
+threshold = [1.5, 2]
+
+[[part]]
+match = "BSS123"
+doc = "onsemi BSS123/D Rev. 12"
+type = "nmos"
+threshold = [2, 2]
+
+[[part]]
+match = "BS170"
+doc = "Diodes DS37978 Rev. 1-2"
+type = "nmos"
+threshold = [3, 2]
+
+[[part]]
+match = "FDV301N"
+doc = "onsemi FDV301N/D Rev. 10"
+type = "nmos"
+threshold = [1.06, 1]
+
+[[part]]
+match = "AO3400"
+doc = "Alpha & Omega AO3400A Rev 3.1"
+type = "nmos"
+threshold = [1.45, 2]
+drive = [2.5, 1]
+
+[[part]]
+match = "AO3402"
+doc = "Alpha & Omega AO3402 Rev 6.1"
+type = "nmos"
+threshold = [1.5, 2]
+drive = [2.5, 1]
+
+[[part]]
+match = "AO3414"
+doc = "Alpha & Omega AO3414 Rev 7.1"
+type = "nmos"
+threshold = [1, 2]
+drive = [1.8, 1]
+
+[[part]]
+match = "SI2302"
+doc = "Vishay 68645 Rev. D"
+type = "nmos"
+threshold = [0.85, 2]
+drive = [2.5, 1]
+
+[[part]]
+match = "IRLML2502"
+doc = "Infineon IRLML2502PbF"
+type = "nmos"
+threshold = [1.2, 2]
+drive = [2.5, 2]
+
+[[part]]
+match = "IRLML0030"
+doc = "Infineon PD-96278B"
+type = "nmos"
+threshold = [2.3, 2]
+drive = [4.5, 1]
+
+[[part]]
+match = "IRLML2060"
+doc = "Infineon PD-97448A"
+type = "nmos"
+threshold = [2.5, 2]
+drive = [4.5, 1]
+
+[[part]]
+match = "IRLML6244"
+doc = "Infineon PD-97535A"
+type = "nmos"
+threshold = [1.1, 2]
+drive = [2.5, 2]
+
+[[part]]
+match = "DMG1012"
+doc = "Diodes DS31783 Rev. 8-2"
+type = "nmos"
+threshold = [1, 2]
+drive = [1.8, 2]
+
+[[part]]
+match = "DMG2302"
+doc = "Diodes DS31838 Rev. 5-3"
+type = "nmos"
+threshold = [1, 2]
+drive = [2.5, 2]
+
+[[part]]
+match = "DMG3414"
+doc = "Diodes DS31739 Rev. 6-2"
+type = "nmos"
+threshold = [0.9, 2]
+drive = [1.8, 1]
+
+[[part]]
+match = "DMN10H220L"
+doc = "Diodes DS36720 Rev. 6-2"
+type = "nmos"
+threshold = [2.5, 2]
+drive = [4.5, 1]
+
+[[part]]
+match = "NDS331N"
+doc = "onsemi NDS331N/D Rev. 8"
+type = "nmos"
+threshold = [1, 2]
+drive = [2.7, 1]
+
+[[part]]
+match = "AOD4184"
+doc = "Alpha & Omega AOD4184A Rev 1.0"
+type = "nmos"
+threshold = [2.6, 2]
+drive = [4.5, 1]
+
+[[part]]
+match = "IRLB8721"
+doc = "Infineon PD-97390"
+type = "nmos"
+threshold = [2.35, 2]
+drive = [4.5, 1]
+
+[[part]]
+match = "IRLZ44N"
+doc = "Infineon IRLZ44N Rev. 2.1"
+type = "nmos"
+threshold = [2, 2]
+drive = [4, 2]
+
+[[part]]
+match = "IRLZ44(?!N|Z)"
+doc = "Vishay 91328 Rev. D"
+type = "nmos"
+threshold = [2, 2]
+drive = [4, 1]
+
+[[part]]
+match = "FQP30N06L"
+doc = "Fairchild FQP30N06L, November 2013"
+type = "nmos"
+threshold = [2.5, 3]
+drive = [5, 3]
+
+[[part]]
+match = "IRF520(?!N)"
+doc = "Vishay 91017 Rev. C"
+type = "nmos"
+threshold = [4, 2]
+drive = [10, 2]
+
+[[part]]
+match = "IRF530(?!N)"
+doc = "Vishay 91019 Rev. D"
+type = "nmos"
+threshold = [4, 2]
+drive = [10, 2]
+
+[[part]]
+match = "IRF540N"
+doc = "Infineon IRF540N Rev. 2.1"
+type = "nmos"
+threshold = [4, 2]
+drive = [10, 2]
+
+[[part]]
+match = "IRF540(?!Z)"
+doc = "Vishay 91021 Rev. C"
+type = "nmos"
+threshold = [4, 2]
+drive = [10, 2]
+
+[[part]]
+match = "IRFZ44N"
+doc = "Infineon IRFZ44N Rev. 2.1"
+type = "nmos"
+threshold = [4, 2]
+drive = [10, 2]
+
+[[part]]
+match = "IRFZ44(?![EVZ])"
+doc = "Vishay 91291 Rev. C"
+type = "nmos"
+threshold = [4, 2]
+drive = [10, 2]
+
+[[part]]
+match = "IRF3205"
+doc = "Infineon IRF3205 Rev. 2.1"
+type = "nmos"
+threshold = [4, 2]
+drive = [10, 2]
+
+[[part]]
+match = "IRF740"
+doc = "Vishay 91054 Rev. D"
+type = "nmos"
+threshold = [4, 2]
+drive = [10, 2]
+
+[[part]]
+match = "BSS84"
+doc = "onsemi BSS84/D Rev. 5"
+type = "pmos"
+threshold = [2, 2]
+
+[[part]]
+match = "AO3401"
+doc = "Alpha & Omega AO3401A Rev 3.1"
+type = "pmos"
+threshold = [1.3, 2]
+drive = [2.5, 1]
+
+[[part]]
+match = "AO3407"
+doc = "Alpha & Omega AO3407A Rev 5.1"
+type = "pmos"
+threshold = [2.4, 2]
+drive = [4.5, 1]
+
+[[part]]
+match = "AO3415"
+doc = "Alpha & Omega AO3415A Rev. 3.1"
+type = "pmos"
+threshold = [0.9, 2]
+drive = [1.8, 1]
+
+[[part]]
+match = "AO4407"
+doc = "Alpha & Omega AO4407A Rev. 11.1"
+type = "pmos"
+threshold = [3, 2]
+drive = [6, 1]
+
+[[part]]
+match = "AOD4185"
+doc = "Alpha & Omega AOD4185 Rev. 4.2"
+type = "pmos"
+threshold = [3, 2]
+drive = [4.5, 1]
+
+[[part]]
+match = "SI2301"
+doc = "Vishay 68741 Rev. C"
+type = "pmos"
+threshold = [1, 2]
+drive = [2.5, 2]
+
+[[part]]
+match = "SI2305CDS"
+doc = "Vishay 64847 Rev. C"
+type = "pmos"
+threshold = [1, 2]
+drive = [1.8, 2]
+
+[[part]]
+match = "SI2319"
+doc = "Vishay 66709 Rev. A"
+type = "pmos"
+threshold = [2.5, 2]
+drive = [4.5, 2]
+
+[[part]]
+match = "SI2333DDS"
+doc = "Vishay 63861 Rev. A"
+type = "pmos"
+threshold = [1, 2]
+drive = [1.8, 2]
+
+[[part]]
+match = "IRLML5203"
+doc = "Infineon IRLML5203PbF"
+type = "pmos"
+threshold = [2.5, 2]
+drive = [4.5, 2]
+
+[[part]]
+match = "IRLML6401"
+doc = "Infineon IRLML6401PbF"
+type = "pmos"
+threshold = [0.95, 2]
+drive = [1.8, 2]
+
+[[part]]
+match = "IRLML6402"
+doc = "Infineon IRLML6402PbF"
+type = "pmos"
+threshold = [1.2, 2]
+drive = [2.5, 2]
+
+[[part]]
+match = "IRLML9301"
+doc = "Infineon PD-96310C"
+type = "pmos"
+threshold = [2.4, 2]
+drive = [4.5, 1]
+
+[[part]]
+match = "DMG2301"
+doc = "Diodes DS37540 Rev. 4-2"
+type = "pmos"
+threshold = [1.2, 2]
+drive = [2.5, 1]
+
+[[part]]
+match = "DMG2305UX"
+doc = "Diodes DS36196 Rev. 8-2"
+type = "pmos"
+threshold = [0.9, 2]
+drive = [1.8, 2]
+
+[[part]]
+match = "DMG3415"
+doc = "Diodes DS31735 Rev. 14-3"
+type = "pmos"
+threshold = [1, 2]
+drive = [1.8, 1]
+
+[[part]]
+match = "DMP2035"
+doc = "Diodes DS31830 Rev. 11-2"
+type = "pmos"
+threshold = [1, 2]
+drive = [1.8, 2]
+
+[[part]]
+match = "FDN338P"
+doc = "onsemi FDN338P/D Rev. 6"
+type = "pmos"
+threshold = [1.5, 2]
+drive = [2.5, 1]
+
+[[part]]
+match = "FDN340P"
+doc = "onsemi FDN340P/D Rev. 9"
+type = "pmos"
+threshold = [1.5, 2]
+drive = [2.5, 1]
+
+[[part]]
+match = "FQP27P06"
+doc = "onsemi FQP27P06/D Rev. 4"
+type = "pmos"
+threshold = [4, 2]
+drive = [10, 2]
+
+[[part]]
+match = "IRF4905"
+doc = "Infineon IRF4905 Rev. 2.2"
+type = "pmos"
+threshold = [4, 2]
+drive = [10, 2]
+
+[[part]]
+match = "IRF9540(?!N)"
+doc = "Vishay 91078 Rev. C"
+type = "pmos"
+threshold = [4, 2]
+drive = [10, 2]
+
+# --- bipolar transistors ---
+
+[[part]]
+match = "(?:2N|MMBT|PZT)3904"
+doc = "Fairchild PZT3904 Rev. 1.1"
+type = "npn"
+to92 = ["EBC", 2]
+
+[[part]]
+match = "(?:2N|MMBT|PZT)3906"
+doc = "onsemi PZT3906/D Rev. 2"
+type = "pnp"
+to92 = ["EBC", 2]
+
+[[part]]
+match = "2N4401"
+doc = "onsemi 2N4401/D Rev. 4"
+type = "npn"
+to92 = ["EBC", 1]
+
+[[part]]
+match = "MMBT4401"
+doc = "Diodes DS30039 Rev. 20-2"
+type = "npn"
+
+[[part]]
+match = "P2N2222"
+doc = "onsemi P2N2222A/D Rev. 7"
+type = "npn"
+to92 = ["CBE", 1]
+
+[[part]]
+match = "PN2222"
+doc = "Fairchild PN2222A Rev. 1.1"
+type = "npn"
+to92 = ["EBC", 2]
+
+[[part]]
+match = "(?:2N|M?MBT)2222"
+doc = "onsemi MMBT2222LT1/D Rev. 13"
+type = "npn"
+
+[[part]]
+match = "PN2907"
+doc = "onsemi PN2907/D Rev. 5"
+type = "pnp"
+to92 = ["EBC", 1]
+
+[[part]]
+match = "(?:2N|M?MBT)2907"
+doc = "Diodes DS30040 Rev. 21-2"
+type = "pnp"
+
+[[part]]
+match = "MMBT555[01]"
+doc = "onsemi MMBT5550LT1/D Rev. 15"
+type = "npn"
+
+[[part]]
+match = "BC(?:54[6-9]|550)"
+doc = "onsemi BC550/D Rev. 6"
+type = "npn"
+to92 = ["CBE", 1]
+
+[[part]]
+match = "BC(?:55[6-9]|560)"
+doc = "onsemi BC556BTA/D Rev. 3"
+type = "pnp"
+to92 = ["CBE", 1]
+
+[[part]]
+match = "BC33[78]"
+doc = "Diotec BC337, version 2026-03-30"
+type = "npn"
+to92 = ["CBE", 1]
+
+[[part]]
+match = "BC32[78]"
+doc = "onsemi BC327-FCS/D Rev. 2"
+type = "pnp"
+to92 = ["CBE", 1]
+
+[[part]]
+match = "BC81[78]"
+doc = "onsemi BC817-16LT1/D Rev. 19"
+type = "npn"
+
+[[part]]
+match = "BC80[78]"
+doc = "onsemi BC807-16LT1/D Rev. 18"
+type = "pnp"
+
+[[part]]
+match = "BC8(?:4[6-9]|50)"
+doc = "onsemi BC846ALT1/D Rev. 21"
+type = "npn"
+
+[[part]]
+match = "BC8(?:5[6-9]|60)"
+doc = "onsemi BC856ALT1/D Rev. 18"
+type = "pnp"
+
+[[part]]
+match = "SS8050"
+doc = "onsemi SS8050/D Rev. 2"
+type = "npn"
+to92 = ["EBC", 1]
+
+[[part]]
+match = "SS8550"
+doc = "onsemi SS8550/D Rev. 3"
+type = "pnp"
+to92 = ["EBC", 1]
+
+[[part]]
+match = "SS9014"
+doc = "Fairchild SS9014, November 2002"
+type = "npn"
+to92 = ["EBC", 2]
+
+[[part]]
+match = "SS9012"
+doc = "Fairchild SS9012, November 2002"
+type = "pnp"
+to92 = ["EBC", 2]
+
+[[part]]
+match = "(?:2S|KS)?C945"
+doc = "onsemi KSC945/D Rev. 3"
+type = "npn"
+to92 = ["ECB", 1]
+
+[[part]]
+match = "(?:2S|KS)?C1815"
+doc = "onsemi KSC1815/D Rev. 4"
+type = "npn"
+to92 = ["ECB", 1]
+
+[[part]]
+match = "BCP56"
+doc = "onsemi BCP56T1/D Rev. 16"
+type = "npn"
+
+[[part]]
+match = "BD13[579]"
+doc = "onsemi BD135/D Rev. 18"
+type = "npn"
+
+[[part]]
+match = "BD(?:13[68]|140)"
+doc = "onsemi BD136/D Rev. 2"
+type = "pnp"
+
+[[part]]
+match = "TIP12[0-2]"
+doc = "onsemi TIP120/D Rev. 10"
+type = "npn"
+
+[[part]]
+match = "TIP12[5-7]"
+doc = "onsemi TIP120/D Rev. 10"
+type = "pnp"
+
+[[part]]
+match = "TIP31"
+doc = "onsemi TIP31A/D Rev. 17"
+type = "npn"
+
+[[part]]
+match = "TIP32"
+doc = "onsemi TIP31A/D Rev. 17"
+type = "pnp"
+
+[[part]]
+match = "TIP41"
+doc = "onsemi TIP41A/D Rev. 12"
+type = "npn"
+
+[[part]]
+match = "TIP42"
+doc = "onsemi TIP41A/D Rev. 12"
+type = "pnp"

@@ -29,7 +29,17 @@ from typing import Any
 from pypdf import PdfReader
 
 TABLE = Path(__file__).parent.parent / "src" / "kicad_lint" / "data" / "parts.toml"
-LIMITS = ("supply", "supply_max", "dropout", "ref", "io_max", "io_over", "input_high")
+LIMITS = (
+    "supply",
+    "supply_max",
+    "dropout",
+    "ref",
+    "io_max",
+    "io_over",
+    "input_high",
+    "threshold",
+    "drive",
+)
 DIODE = re.compile(r"diode|schottky|rectifier", re.IGNORECASE)
 # Document numbers of the makers that print them on the first page, with the revision.
 NUMBER = re.compile(r"\b(?:S[A-Z]{3}[A-Z0-9]{3,4}|DS\d{5,8}[A-Z]?)\b")
@@ -56,6 +66,21 @@ def lines_with(text: str, value: float) -> list[str]:
     return [" ".join(line.split()) for line in text.splitlines() if number.search(line)]
 
 
+def has_order(text: str, order: str) -> bool:
+    """Whether a page names the pins of a transistor in this order, as letters or as words."""
+    names = {
+        "E": "emitter",
+        "B": "base",
+        "C": "collector",
+        "S": "source",
+        "G": "gate",
+        "D": "drain",
+    }
+    words = r"\W*".join(rf"{n}\W*{names[letter]}" for n, letter in enumerate(order, 1))
+    letters = rf"(?<![A-Z]){' ?'.join(order)}(?![A-Z])"
+    return bool(re.search(words, text, re.IGNORECASE) or re.search(letters, text))
+
+
 def check(job: tuple[dict[str, Any], list[Path]]) -> tuple[list[str], list[str]]:
     """What is missing, and the lines that were found."""
     logging.disable(logging.CRITICAL)
@@ -73,6 +98,10 @@ def check(job: tuple[dict[str, Any], list[Path]]) -> tuple[list[str], list[str]]
             missing.append(f"{what} {value:g} is not on page {page}")
     if "diode" in entry and not DIODE.search(text(entry["diode"])):
         missing.append(f"no diode on page {entry['diode']}")
+    if "to92" in entry:
+        order, page = entry["to92"]
+        if not has_order(text(page), order):
+            shown.append(f"  look at the drawing on page {page}: the pin order should be {order}")
     number = NUMBER.search(entry["doc"])
     if number and number[0] not in re.sub(r"\s", "", "".join(text(page) for page in (1, 2, 3))):
         missing.append(f"the file may be another revision than {number[0]}")
