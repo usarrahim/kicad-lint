@@ -11,6 +11,7 @@ from ..finding import Problem
 from ..kinds import Kind
 from ..model import Net, Part, Pin
 from ..names import clean
+from ..parts import part_numbers
 from . import ERROR, INFO, WARNING, listed, rule
 
 _SDA = re.compile(r"(?:I2C|IIC|TWI|SMB|M|S)?\d?_?SDA_?[A-Z]?\d?|SMB_?DATA?")
@@ -368,3 +369,40 @@ def divider_voltage(circuit: Circuit) -> Iterator[Problem]:
 _READS = re.compile(
     r"MCU_|MICROCONTROLLER|STM32|ESP32|ESP8266|RP2\d{3}|NRF5|ATSAM|ATMEGA|ATTINY|ANALOG_ADC|PIC1|CH32"
 )
+
+
+# Logic families with CMOS inputs. TTL inputs (74LS, 74S, 74F) read high when they are open.
+_CMOS = re.compile(
+    r"(?:SN|CD|MC|MM|TC|NL[VX]?|U|M)?74(?:HC[TSU]?|HCTS|AHC[TU]?|AHCT1G|AC[TQ]?|FCT|LCX|LV[CXT]?|LVC[HZ]?"
+    r"|LVT|ALVC|AUP|AUC|VHC[TU]?|VCX)(?:[123]G)?[TU]?\d|(?:CD|HEF|HCF|MC1|TC)4[05]\d\d"
+)
+_AMPLIFIER = re.compile(r"op.?amp|operational|comparator", re.IGNORECASE)
+_AMPLIFIER_INPUT = re.compile(r"[+-]|(?:\d|[A-D])?_?IN_?(?:\d|[A-D])?_?[+-]|[+-]_?IN_?[A-D1-4]?")
+
+
+@rule("floating-input", "Input left open", WARNING)
+def floating_input(circuit: Circuit) -> Iterator[Problem]:
+    """An open input of a CMOS chip picks up noise. The output then switches at random."""
+    for part in circuit.of_kind(Kind.CHIP):
+        open_pins = [pin for pin in part.pins if pin.kind == "input" and circuit.is_open(pin)]
+        if not open_pins or not circuit.supply_pins(part):
+            continue
+        names = [clean(name) for name in part_numbers(part)]
+        if any(_CMOS.match(name) for name in names):
+            why, severity = "CMOS inputs must not be left open.", WARNING
+        elif _AMPLIFIER.search(f"{part.symbol} {part.description} {part.keywords}"):
+            open_pins = [p for p in open_pins if _AMPLIFIER_INPUT.fullmatch(p.name.strip())]
+            why, severity = "An amplifier with open inputs can oscillate.", INFO
+        else:
+            continue
+        if open_pins:
+            pins = listed([f"{p.number} ({p.name})" if p.name else p.number for p in open_pins])
+            yield Problem(
+                f"{part.ref} ({part.value}): nothing is connected to the "
+                f"{'input' if len(open_pins) == 1 else 'inputs'} {pins}. {why}",
+                tuple(open_pins),
+                fix="Connect unused logic inputs to ground or to the supply. Connect the output "
+                "of an unused op-amp to its negative input and put the other input on a fixed "
+                "voltage.",
+                severity=severity,
+            )

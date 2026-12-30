@@ -119,9 +119,15 @@ def part_numbers(part: Part) -> Iterator[str]:
         yield part.symbol_name
 
 
+def is_board(part: Part) -> bool:
+    """A ready-made board that is named after the chip on it."""
+    names = f"{part.value} {part.symbol_name} {part.footprint.partition(':')[2]}"
+    return _BOARD.search(names) is not None
+
+
 def data_for(part: Part) -> PartData | None:
     """What the table knows about a part."""
-    if _BOARD.search(f"{part.value} {part.symbol_name} {part.footprint.partition(':')[2]}"):
+    if is_board(part):
         return None
     return next(filter(None, map(find, part_numbers(part))), None)
 

@@ -44,6 +44,16 @@ ESP32_ENABLE = "R8 10k +3V3 EN\nC8 1uF EN GND\n"
 BUCK = buck("TPS54202", "BOOT=$boot") + "C3 100nF $boot $sw"
 
 
+CHARGER = """
+J1 Conn_01x02 1=+5V 2=GND
+J2 Conn_01x02 1=BAT+ 2=GND
+U2 TP4056 VCC=+5V GND=GND PROG=$prog BAT=BAT+ CE=+5V TEMP=GND CHRG:output= STDBY:output=
+C1 10uF +5V GND
+C2 10uF BAT+ GND
+{}
+"""
+
+
 def esp32(en: str = "EN", io12: str = "", io34: str = "", sd2: str = "") -> str:
     return ESP32.format(en, io12, io34).replace("!sd2", sd2) + ESP32_ENABLE
 
@@ -159,6 +169,14 @@ CASES: dict[str, tuple[str, str, str, str]] = {
         "U2 pin 3 (PA0) gets 6 V from the divider on SENSE, but the chip runs on 3.3 V.",
         MCU.format("PA0=SENSE") + "J2 Conn_01x02 1=+12V 2=GND\nR1 10k +12V SENSE\nR2 10k SENSE GND",
         MCU.format("PA0=SENSE") + "J2 Conn_01x02 1=+12V 2=GND\nR1 47k +12V SENSE\nR2 10k SENSE GND",
+    ),
+    "floating-input": (
+        "warning",
+        "U3 (SN74HC595): nothing is connected to the input 5 (SRCLR). CMOS inputs must not be",
+        MCU.format("PA5=CLK PA7=DATA")
+        + "U3 SN74HC595 VCC=+3V3 GND=GND SER=DATA SRCLK=CLK SRCLR= RCLK=CLK OE=GND QH:output=",
+        MCU.format("PA5=CLK PA7=DATA")
+        + "U3 SN74HC595 VCC=+3V3 GND=GND SER=DATA SRCLK=CLK SRCLR=+3V3 RCLK=CLK OE=GND QH:output=",
     ),
     "led-resistor": (
         "error",
@@ -325,6 +343,12 @@ CASES: dict[str, tuple[str, str, str, str]] = {
         "U2 pin 3 (TESTEN) is not on ground.",
         rp2040(testen=""),
         rp2040(),
+    ),
+    "unusual-pin": (
+        "info",
+        "U2 (TP4056): pin 3 (PROG) has no resistor to ground. 18 of 19 other authors put one",
+        CHARGER.format("R3 1.2k +5V $prog"),
+        CHARGER.format("R3 1.2k $prog GND"),
     ),
 }
 
@@ -767,6 +791,43 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "info",
         "U2 pin 4 (USB_DP) goes to J3 without a 27 Ω resistor.",
         rp2040(plus="USB+", extra="J3 USB_A VBUS=+5V D+=USB+ D-= GND=GND"),
+    ),
+    (
+        "floating-input",
+        "TTL inputs read high when open",
+        None,
+        "",
+        "J1 Conn_01x02 1=+5V 2=GND\nU1 74LS14 VCC=+5V GND=GND A= Y:output=\nC1 100nF +5V GND",
+    ),
+    (
+        "floating-input",
+        "unused op-amp",
+        "info",
+        "U1 (LM358): nothing is connected to the inputs 5 (+) and 6 (-). An amplifier with open",
+        "J1 Conn_01x02 1=+5V 2=GND\nC1 100nF +5V GND\nR1 1k A GND\nR2 1k B GND\n"
+        "U1 Amplifier_Operational:LM358 V+=+5V V-=GND +:input=A -:input=B +:input= -:input=",
+    ),
+    (
+        "unusual-pin",
+        "supply pin on ground",
+        "warning",
+        "U3 (BME280): pin 2 (VDDIO) is on ground. 10 of 10 other authors connect it to a supply.",
+        SUPPLY + "U3 BME280 VDD=+3V3 VDDIO=GND GND=GND SDI=A SCK=B SDO=GND CSB=+3V3\n"
+        "R1 10k +3V3 A\nR2 10k +3V3 B",
+    ),
+    (
+        "unusual-pin",
+        "part that is not wired yet",
+        None,
+        "",
+        SUPPLY + "U2 TP4056 VCC= GND= PROG= BAT= CE= TEMP= CHRG:output= STDBY:output=",
+    ),
+    (
+        "unusual-pin",
+        "ready-made board",
+        None,
+        "",
+        CHARGER.replace("TP4056", "Modules:TP4056_Module").format("R3 1.2k +5V $prog"),
     ),
 ]
 
