@@ -29,6 +29,7 @@ from .project import find_schematics
 from .read.sch_file import SchematicError
 from .report.data import write_json
 from .report.github import write_github, write_markdown
+from .report.page import write_html
 from .report.sarif import write_sarif
 from .report.text import write_text
 from .rules import RULES
@@ -42,12 +43,14 @@ _WRITERS: dict[str, Callable[[Sequence[Result]], str]] = {
     "sarif": write_sarif,
     "github": write_github,
     "markdown": write_markdown,
+    "html": write_html,
 }
 _BY_SUFFIX = {
     ".txt": "text",
     ".json": "json",
     ".sarif": "sarif",
     ".md": "markdown",
+    ".html": "html",
 }
 _SEVERITIES = [severity.value for severity in Severity]
 

@@ -63,10 +63,12 @@ class Problem:
         parts: dict[str, None] = {}
         nets: dict[str, None] = {}
         places: dict[Place, None] = {}
+        on_nets: list[Place] = []
         for item in self.at:
             if isinstance(item, Net):
                 nets[item.title] = None
-                spot = next((pin.place for pin in item.pins if pin.place), None)
+                spot = None
+                on_nets += [pin.place for pin in item.pins if pin.place]
             elif isinstance(item, Pin):
                 parts[item.part.ref] = None
                 nets[item.net.title] = None
@@ -83,6 +85,6 @@ class Problem:
             self.fix,
             tuple(parts),
             tuple(nets),
-            tuple(places),
+            tuple(places) or tuple(on_nets[:1]),
             self.evidence,
         )

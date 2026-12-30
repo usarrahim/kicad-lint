@@ -9,13 +9,14 @@ import json
 import os
 import re
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
 
 from ..model import Design, Net, Part, Pin, Place, Sheet
 from .bus import Bus, parse_bus
+from .lines import Groups, Lines
 from .sch_file import (
     UNITS_PER_MM,
     LibPin,
@@ -58,58 +59,6 @@ _STRENGTH = {"global": _GLOBAL, "local": _LOCAL, "hierarchical": _HIERARCHICAL}
 def unescape(text: str) -> str:
     """KiCad stores special characters as words: ``SPI{slash}SCK`` is ``SPI/SCK``."""
     return _ESCAPE.sub(lambda m: _ESCAPES[m[1]], text) if "{" in text else text
-
-
-class _Groups:
-    """Union-find over integers."""
-
-    def __init__(self) -> None:
-        self.parent: list[int] = []
-
-    def new(self) -> int:
-        self.parent.append(len(self.parent))
-        return len(self.parent) - 1
-
-    def find(self, node: int) -> int:
-        parent = self.parent
-        root = node
-        while parent[root] != root:
-            root = parent[root]
-        while parent[node] != root:
-            parent[node], node = root, parent[node]
-        return root
-
-    def join(self, a: int, b: int) -> None:
-        a, b = self.find(a), self.find(b)
-        if a != b:
-            self.parent[max(a, b)] = min(a, b)
-
-
-class _Lines:
-    """Finds the wires that pass through a point."""
-
-    def __init__(self, segments: Iterable[tuple[Point, Point]]) -> None:
-        self.horizontal: dict[int, list[tuple[int, int, int]]] = defaultdict(list)
-        self.vertical: dict[int, list[tuple[int, int, int]]] = defaultdict(list)
-        self.sloped: list[tuple[Point, Point, int]] = []
-        for index, ((x1, y1), (x2, y2)) in enumerate(segments):
-            if y1 == y2:
-                self.horizontal[y1].append((min(x1, x2), max(x1, x2), index))
-            elif x1 == x2:
-                self.vertical[x1].append((min(y1, y2), max(y1, y2), index))
-            else:
-                self.sloped.append(((x1, y1), (x2, y2), index))
-
-    def through(self, point: Point) -> list[int]:
-        x, y = point
-        found = [i for low, high, i in self.horizontal.get(y, ()) if low <= x <= high]
-        found += [i for low, high, i in self.vertical.get(x, ()) if low <= y <= high]
-        for (x1, y1), (x2, y2), i in self.sloped:
-            if min(x1, x2) <= x <= max(x1, x2) and min(y1, y2) <= y <= max(y1, y2):
-                length = max(abs(x2 - x1), abs(y2 - y1))
-                if abs((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)) <= length:
-                    found.append(i)
-        return found
 
 
 @dataclass(slots=True)
@@ -188,7 +137,7 @@ class _BusNets:
 class _State:
     root: SheetFile
     aliases: dict[str, list[str]]
-    groups: _Groups = field(default_factory=_Groups)
+    groups: Groups = field(default_factory=Groups)
     names: dict[tuple[str, str], int] = field(default_factory=dict)
     drivers: list[_Driver] = field(default_factory=list)
     pins: list[_DrawnPin] = field(default_factory=list)
@@ -315,7 +264,7 @@ def _connect(here: _Instance, state: _State, design: Design) -> None:
     sheet, groups = here.sheet, state.groups
     wires = [groups.new() for _ in sheet.wires]
     buses = [groups.new() for _ in sheet.buses]
-    wire_lines, bus_lines = _Lines(sheet.wires), _Lines(sheet.buses)
+    wire_lines, bus_lines = Lines(sheet.wires), Lines(sheet.buses)
     touching: dict[Point, list[int]] = defaultdict(list)
     bus_touching: dict[Point, list[int]] = defaultdict(list)
     for node, ends in zip(wires, sheet.wires, strict=True):
@@ -416,7 +365,7 @@ def _say(text: str, variables: dict[str, str]) -> str:
     return unescape(text)
 
 
-def _join_all(groups: _Groups, nodes: list[int]) -> None:
+def _join_all(groups: Groups, nodes: list[int]) -> None:
     for node in nodes[1:]:
         groups.join(nodes[0], node)
 
@@ -612,7 +561,7 @@ def _join_buses(state: _State) -> None:
         _join_bus_ends(groups, [buses[g] for g in sorted(set(ends)) if g in buses])
 
 
-def _join_bus_ends(groups: _Groups, ends: list[_BusNets]) -> None:
+def _join_bus_ends(groups: Groups, ends: list[_BusNets]) -> None:
     for one, other in pairwise(ends):
         if one.vector and other.vector:
             for position in one.by_position.keys() & other.by_position.keys():
