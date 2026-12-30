@@ -315,6 +315,8 @@ def kind_of(part: Part) -> Kind:
         return Kind.CHIP  # addressable LEDs have a controller inside
     if found is Kind.DIODE and prefix in ("U", "IC") and pins > 2 and powered:
         return Kind.CHIP
+    if found is Kind.SWITCH and {"IN", "VIN"} & {clean(pin.name) for pin in part.pins}:
+        return Kind.CHIP  # a load switch
     if found is Kind.TRANSISTOR and pins == 2 and prefix in ("D", "LED"):
         return Kind.LED if prefix == "LED" else Kind.DIODE
     if found is Kind.CRYSTAL and powered:

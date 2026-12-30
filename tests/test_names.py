@@ -59,6 +59,8 @@ def test_supplies(name: str) -> None:
         "3V3_LED",
         "SDA",
         "LED_12V_PWM",
+        "ANALOG_0_10V",
+        "IN 0-5V",
         "-12V",
         "VEE",
         "VDD_FB",

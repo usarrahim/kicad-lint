@@ -30,6 +30,8 @@ from kicad_lint.regulators import fixed_output, part_output
         ("AP63205WU", 5.0),
         ("R-78E5.0-0.5", 5.0),
         ("NCP1117-3.3_SOT223", 3.3),
+        ("TPS62132", 3.3),
+        ("TPS62161DSG", 1.8),
     ],
 )
 def test_reads_the_output_voltage(name: str, volts: float) -> None:
@@ -47,6 +49,8 @@ def test_reads_the_output_voltage(name: str, volts: float) -> None:
         "TPS54331",
         "LM317",
         "REF3033",
+        "XC6190",
+        "TPS62130",
         "INA219",
         "MCP1501-25",
     ],

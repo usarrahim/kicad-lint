@@ -1,0 +1,2025 @@
+# Limits of common parts. Every value was read from the datasheet named in "doc".
+#
+# The last number of each list is the page, counted from the start of the PDF, so anybody can
+# check it. research/check_parts.py looks every number up on its page.
+#
+#   supply = [min, max, page]          recommended supply or input voltage; min is 0 if none is given
+#   supply_max = [volts, page]         absolute maximum of the same pins
+#   dropout = [volts, page]            what a regulator needs between input and output, at full load
+#   ref = [volts, page]                feedback reference voltage
+#   ref_to = "output"                  the reference sits between output and ADJ (LM317 style)
+#   diode = page                       a converter that needs a diode outside
+#   io_max = [volts, page]             absolute maximum of the logic pins
+#   io_over = [volts, page]            the same, counted from the supply voltage
+#   input_high = [volts, supply, page] what an input needs to read high, at that supply
+#                                      (a supply of 1 means "times the supply voltage")
+#   pins."NAME" = { ... }              limits of single pins, in place of those above; the name is
+#                                      a regular expression, and {} means that no limit is known
+#
+# "match" is a regular expression for the start of the part number. A digit must not follow it.
+# The first entry that fits is used.
+
+# --- linear regulators ---
+
+[[part]]
+match = "AMS1117"
+doc = "Advanced Monolithic Systems AMS1117"
+supply_max = [15, 2]
+dropout = [1.3, 3]
+ref = [1.25, 2]
+ref_to = "output"
+
+[[part]]
+match = "LM1117"
+doc = "Texas Instruments SNOS412Q"
+supply = [0, 15, 4]
+supply_max = [20, 4]
+dropout = [1.3, 6]
+ref = [1.25, 5]
+ref_to = "output"
+
+[[part]]
+match = "TLV1117(?!LV)"
+doc = "Texas Instruments SLVS561O"
+supply = [2.7, 15, 5]
+supply_max = [16, 4]
+dropout = [1.2, 8]
+ref = [1.25, 7]
+ref_to = "output"
+
+[[part]]
+match = "NC[PV]1117"
+doc = "onsemi NCP1117/D Rev. 31"
+supply_max = [20, 2]
+dropout = [1.2, 3]
+ref = [1.25, 3]
+ref_to = "output"
+
+[[part]]
+match = "AP1117"
+doc = "Diodes DS31009 Rev. 24-3"
+supply_max = [18, 3]
+dropout = [1.4, 1]
+ref = [1.25, 3]
+ref_to = "output"
+
+[[part]]
+match = "AZ1117"
+doc = "Diodes DS36736 Rev. 7-3"
+supply = [0, 15, 4]
+supply_max = [20, 4]
+dropout = [1.25, 5]
+ref = [1.25, 5]
+ref_to = "output"
+
+[[part]]
+match = "LD1117"
+doc = "STMicroelectronics DocID2572 Rev 38"
+supply_max = [15, 7]
+dropout = [1.2, 9]
+ref = [1.25, 1]
+ref_to = "output"
+
+[[part]]
+match = "LM(?:340|78(?:05|12|15))"
+doc = "Texas Instruments SNOSBT0L"
+supply_max = [35, 4]
+dropout = [2, 5]
+
+[[part]]
+match = "L78(?:05|06|08|09|12|15|18)"
+doc = "STMicroelectronics DS0422 Rev 38"
+supply_max = [35, 4]
+dropout = [2, 6]
+
+[[part]]
+match = "(?:MC|NCP|NCV)78(?:05|06|08|09|12|15|18|24)"
+doc = "onsemi MC7800/D Rev. 29"
+dropout = [2, 3]
+
+[[part]]
+match = "LM78L(?:05|12|15)"
+doc = "Texas Instruments SNVS754O"
+supply = [0, 30, 4]
+supply_max = [35, 4]
+
+[[part]]
+match = "LM317"
+doc = "Texas Instruments SLVS044Z"
+dropout = [3, 6]
+ref = [1.25, 6]
+ref_to = "output"
+
+[[part]]
+match = "AP2112K?"
+doc = "Diodes DS39724 Rev. 2-2"
+supply = [2.5, 6, 3]
+supply_max = [6.5, 3]
+dropout = [0.4, 8]
+
+[[part]]
+match = "AP2127"
+doc = "Diodes DS36478 Rev. 7-2"
+supply = [2.5, 6, 4]
+supply_max = [6.5, 4]
+
+[[part]]
+match = "AP2204"
+doc = "Diodes DS37168 Rev. 6-3"
+supply_max = [38, 4]
+dropout = [0.5, 5]
+
+[[part]]
+match = "AP7361"
+doc = "Diodes DS37274 Rev. 5-2"
+supply = [2.2, 6, 4]
+supply_max = [6.5, 4]
+
+[[part]]
+match = "MIC5219"
+doc = "Microchip DS20006021A"
+supply = [2.5, 12, 5]
+supply_max = [20, 5]
+dropout = [0.6, 6]
+
+[[part]]
+match = "SPX3819"
+doc = "MaxLinear SPX3819 Rev. 2.0.5"
+supply = [2.5, 16, 2]
+supply_max = [20, 2]
+dropout = [0.55, 2]
+
+[[part]]
+match = "MCP1700"
+doc = "Microchip DS20001826F"
+supply = [2.3, 6, 3]
+supply_max = [6.5, 3]
+dropout = [0.35, 3]
+
+[[part]]
+match = "MCP1703A?"
+doc = "Microchip DS20005122B"
+supply = [2.7, 16, 1]
+supply_max = [18, 3]
+dropout = [0.625, 1]
+
+[[part]]
+match = "MCP1824"
+doc = "Microchip DS22070A"
+supply = [2.1, 6, 7]
+dropout = [0.32, 7]
+
+[[part]]
+match = "LP5907"
+doc = "Texas Instruments SNVS798Q"
+supply = [2.2, 5.5, 4]
+supply_max = [6, 4]
+dropout = [0.25, 5]
+
+[[part]]
+match = "LP2985"
+doc = "Texas Instruments SLVS522S"
+supply = [2.2, 16, 4]
+supply_max = [18, 4]
+
+[[part]]
+match = "TLV755(?:\\d\\d)?"
+doc = "Texas Instruments SBVS320D"
+supply = [1.45, 5.5, 4]
+supply_max = [6, 4]
+
+[[part]]
+match = "TLV757(?:\\d\\d)?"
+doc = "Texas Instruments SBVS322C"
+supply = [1.45, 5.5, 4]
+supply_max = [6, 4]
+
+[[part]]
+match = "TLV743(?:\\d\\d)?"
+doc = "Texas Instruments SBVS310C"
+supply = [1.4, 5.5, 5]
+supply_max = [6, 5]
+
+[[part]]
+match = "TLV700(?:\\d\\d)?"
+doc = "Texas Instruments SLVSA00E"
+supply = [2, 5.5, 5]
+supply_max = [6, 5]
+
+[[part]]
+match = "TLV767(?:\\d\\d)?"
+doc = "Texas Instruments SLVSE84D"
+supply = [2.5, 16, 5]
+supply_max = [18, 5]
+dropout = [1.5, 6]
+
+[[part]]
+match = "TPS7A20(?:\\d\\d)?"
+doc = "Texas Instruments SBVS338H"
+supply = [1.6, 6, 5]
+supply_max = [6.5, 5]
+
+[[part]]
+match = "TPS7A47"
+doc = "Texas Instruments SBVS204G"
+supply = [3, 35, 6]
+dropout = [0.307, 1]
+
+[[part]]
+match = "NCP115"
+doc = "onsemi NCP115/D Rev. 6"
+supply = [1.7, 5.5, 3]
+supply_max = [6, 2]
+
+[[part]]
+match = "NCP167"
+doc = "onsemi NCP167/D Rev. 5"
+supply = [1.9, 5.5, 3]
+supply_max = [6, 2]
+
+[[part]]
+match = "RT9013"
+doc = "Richtek DS9013-10"
+supply = [2.2, 5.5, 3]
+supply_max = [6, 3]
+dropout = [0.4, 3]
+
+[[part]]
+match = "XC6206"
+doc = "Torex ETR0305_004b"
+supply = [1.8, 6, 4]
+supply_max = [7, 3]
+
+[[part]]
+match = "ME6211"
+doc = "Microne ME6211 V14"
+supply = [2, 6, 1]
+supply_max = [6.5, 5]
+
+[[part]]
+match = "HT75[2-9]\\d"
+doc = "Holtek HT75xx-1 V2.81"
+supply = [0, 30, 5]
+supply_max = [33, 4]
+
+[[part]]
+match = "LP5912"
+doc = "Texas Instruments SNVSA77D"
+supply = [1.6, 6.5, 4]
+supply_max = [7, 4]
+
+[[part]]
+match = "TLV733(?:\\d\\d)?"
+doc = "Texas Instruments SBVS235C"
+supply = [1.4, 5.5, 5]
+supply_max = [6, 5]
+
+[[part]]
+match = "TPS7A05(?:\\d\\d)?"
+doc = "Texas Instruments SBVS254D"
+supply = [1.4, 5.5, 6]
+supply_max = [6, 6]
+
+[[part]]
+match = "TLV1117LV(?:\\d\\d)?"
+doc = "Texas Instruments SBVS160C"
+supply = [2, 5.5, 4]
+supply_max = [6, 4]
+
+[[part]]
+match = "TLV741(?:\\d\\d)?"
+doc = "Texas Instruments SBVS309A"
+supply = [1.4, 5.5, 4]
+
+[[part]]
+match = "MCP1754S?"
+doc = "Microchip DS20002276C"
+supply = [3.6, 16, 5]
+supply_max = [17.6, 5]
+dropout = [0.5, 6]
+
+[[part]]
+match = "MCP1825S?"
+doc = "Microchip DS22056B"
+supply = [2.1, 6, 7]
+supply_max = [6.5, 7]
+dropout = [0.35, 8]
+
+[[part]]
+match = "L78L(?:05|06|08|09|12|15)"
+doc = "STMicroelectronics DS0424 Rev 30"
+dropout = [1.7, 6]
+
+# --- converters that need a diode ---
+
+[[part]]
+match = "LM2596"
+doc = "Texas Instruments SNVS124G"
+supply = [4.5, 40, 5]
+supply_max = [45, 5]
+ref = [1.23, 27]
+diode = 6
+
+[[part]]
+match = "LM2576"
+doc = "Texas Instruments SNVS107G"
+supply = [0, 60, 4]
+supply_max = [63, 4]
+ref = [1.23, 22]
+diode = 5
+
+[[part]]
+match = "LM2577"
+doc = "Texas Instruments SNOS658D"
+supply = [3.5, 40, 3]
+supply_max = [45, 3]
+ref = [1.23, 15]
+diode = 21
+
+[[part]]
+match = "LM2675"
+doc = "Texas Instruments SNVS129G"
+supply = [6.5, 40, 5]
+supply_max = [45, 5]
+ref = [1.21, 22]
+diode = 6
+
+[[part]]
+match = "XL1509"
+doc = "XLSEMI XL1509 Rev 2.0"
+supply = [0, 40, 6]
+supply_max = [45, 5]
+ref = [1.23, 2]
+diode = 10
+
+[[part]]
+match = "MC3[34]063"
+doc = "Texas Instruments SLLS636N"
+supply = [3, 40, 4]
+supply_max = [40, 4]
+ref = [1.25, 5]
+diode = 11
+
+[[part]]
+match = "TPS5430"
+doc = "Texas Instruments SLVS632L"
+supply = [5.5, 36, 4]
+supply_max = [40, 4]
+ref = [1.221, 5]
+diode = 16
+[part.pins]
+"ENA?" = { io_max = [7, 4] }
+
+[[part]]
+match = "TPS5431"
+doc = "Texas Instruments SLVS632L"
+supply = [5.5, 23, 4]
+supply_max = [25, 4]
+ref = [1.221, 5]
+diode = 16
+[part.pins]
+"ENA?" = { io_max = [7, 4] }
+
+[[part]]
+match = "TPS5450"
+doc = "Texas Instruments SLVS757E"
+supply = [5.5, 36, 4]
+supply_max = [40, 4]
+ref = [1.221, 6]
+diode = 16
+[part.pins]
+"ENA?" = { io_max = [7, 4] }
+
+[[part]]
+match = "TPS54331"
+doc = "Texas Instruments SLVS839H"
+supply = [3.5, 28, 4]
+supply_max = [30, 4]
+ref = [0.8, 5]
+diode = 20
+[part.pins]
+"ENA?" = { io_max = [6, 4] }
+
+[[part]]
+match = "TPS54340"
+doc = "Texas Instruments SLVSBK0D"
+supply = [0, 42, 5]
+supply_max = [45, 5]
+ref = [0.8, 6]
+diode = 26
+[part.pins]
+"ENA?" = { io_max = [8.4, 5] }
+
+[[part]]
+match = "TPS54360"
+doc = "Texas Instruments SLVSBB4G"
+supply = [0, 60, 5]
+supply_max = [65, 5]
+ref = [0.8, 7]
+diode = 29
+[part.pins]
+"ENA?" = { io_max = [8.4, 5] }
+
+[[part]]
+match = "TPS54560"
+doc = "Texas Instruments SLVSBN0C"
+supply = [0, 60, 5]
+supply_max = [65, 5]
+ref = [0.8, 6]
+diode = 27
+[part.pins]
+"ENA?" = { io_max = [8.4, 5] }
+
+[[part]]
+match = "LMR14006"
+doc = "Texas Instruments SNVSA10B"
+supply = [4, 40, 4]
+supply_max = [45, 4]
+ref = [0.765, 5]
+diode = 13
+
+[[part]]
+match = "LMR14020"
+doc = "Texas Instruments SNVSAA5B"
+supply = [4, 40, 4]
+supply_max = [44, 4]
+ref = [0.75, 5]
+diode = 19
+
+[[part]]
+match = "LMR16006"
+doc = "Texas Instruments SNVSA24"
+supply = [4, 60, 4]
+supply_max = [65, 4]
+ref = [0.765, 5]
+diode = 13
+
+[[part]]
+match = "LM5008"
+doc = "Texas Instruments SNVS280I"
+supply = [9.5, 95, 4]
+supply_max = [100, 4]
+ref = [2.5, 5]
+diode = 10
+
+[[part]]
+match = "MT3608"
+doc = "Aerosemi MT3608 V1.0"
+supply = [2, 24, 3]
+supply_max = [26, 2]
+ref = [0.6, 2]
+diode = 6
+
+[[part]]
+match = "TPS61040"
+doc = "Texas Instruments SLVS413L"
+supply = [1.8, 6, 4]
+supply_max = [7, 4]
+ref = [1.233, 5]
+diode = 3
+
+[[part]]
+match = "AP3012"
+doc = "Diodes DS44577 Rev. 2-2"
+supply = [2.6, 16, 3]
+supply_max = [20, 3]
+ref = [1.25, 4]
+
+[[part]]
+match = "LM2574"
+doc = "Texas Instruments SNVS104F"
+ref = [1.23, 23]
+diode = 16
+
+[[part]]
+match = "LM2575"
+doc = "Texas Instruments SLVS569F"
+supply = [4.75, 40, 4]
+ref = [1.23, 9]
+diode = 10
+
+[[part]]
+match = "LM2594"
+doc = "Texas Instruments SNVS118F"
+ref = [1.23, 6]
+diode = 5
+
+[[part]]
+match = "LM2674"
+doc = "Texas Instruments SNVS007I"
+supply = [6.5, 40, 5]
+supply_max = [45, 5]
+ref = [1.21, 7]
+diode = 6
+
+[[part]]
+match = "LM2678"
+doc = "Texas Instruments SNVS029L"
+supply = [8, 40, 4]
+supply_max = [45, 4]
+ref = [1.21, 22]
+diode = 13
+
+[[part]]
+match = "LMR14030"
+doc = "Texas Instruments SNVSA81B"
+supply = [4, 40, 4]
+supply_max = [44, 4]
+ref = [0.75, 5]
+diode = 11
+
+[[part]]
+match = "LMR14050"
+doc = "Texas Instruments SNVSAA6B"
+supply = [4, 40, 4]
+supply_max = [44, 4]
+ref = [0.75, 5]
+diode = 11
+
+[[part]]
+match = "MCP16331"
+doc = "Microchip DS20005308C"
+supply = [4.4, 50, 3]
+supply_max = [54, 3]
+ref = [0.8, 3]
+diode = 10
+
+[[part]]
+match = "TPS55340"
+doc = "Texas Instruments SLVSBD4E"
+supply = [2.9, 32, 4]
+supply_max = [34, 4]
+ref = [1.229, 5]
+
+[[part]]
+match = "(?:S?DB|B)628[17]?"
+doc = "SDB628 datasheet"
+supply = [2, 24, 3]
+ref = [0.6, 3]
+
+# --- synchronous converters ---
+
+[[part]]
+match = "TPS54202"
+doc = "Texas Instruments SLVSD26C"
+supply = [4.5, 28, 4]
+supply_max = [30, 4]
+ref = [0.596, 5]
+[part.pins]
+"ENA?" = { io_max = [7, 4] }
+
+[[part]]
+match = "TPS54302"
+doc = "Texas Instruments SLVSDG6C"
+supply = [4.5, 28, 4]
+supply_max = [30, 4]
+ref = [0.596, 5]
+[part.pins]
+"ENA?" = { io_max = [7, 4] }
+
+[[part]]
+match = "TPS54320"
+doc = "Texas Instruments SLVS982C"
+ref = [0.8, 5]
+
+[[part]]
+match = "TPS56[23]200"
+doc = "Texas Instruments SLVSCB0E"
+supply = [4.5, 17, 5]
+supply_max = [19, 5]
+ref = [0.765, 7]
+
+[[part]]
+match = "TPS562201"
+doc = "Texas Instruments SLVSD91D"
+supply = [4.5, 17, 4]
+supply_max = [19, 4]
+ref = [0.768, 5]
+
+[[part]]
+match = "TPS563201"
+doc = "Texas Instruments SLVSD90B"
+supply = [4.5, 17, 4]
+supply_max = [19, 4]
+ref = [0.768, 6]
+
+[[part]]
+match = "TPS565208"
+doc = "Texas Instruments SLVSE72B"
+ref = [0.760, 5]
+
+[[part]]
+match = "TPS6213[0-3]"
+doc = "Texas Instruments SLVSAG7F"
+supply = [3, 17, 4]
+supply_max = [20, 4]
+ref = [0.8, 14]
+
+[[part]]
+match = "TPS6216[0-3]"
+doc = "Texas Instruments SLVSAM2E"
+supply = [3, 17, 5]
+supply_max = [20, 5]
+ref = [0.8, 6]
+
+[[part]]
+match = "TPS82130"
+doc = "Texas Instruments SLVSCY5F"
+supply = [3, 17, 4]
+supply_max = [20, 4]
+ref = [0.8, 12]
+
+[[part]]
+match = "TPS62840"
+doc = "Texas Instruments SLVSEC6D"
+supply = [1.8, 6.5, 6]
+supply_max = [7, 6]
+
+[[part]]
+match = "TPS62912"
+doc = "Texas Instruments SLVSFP4B"
+ref = [0.8, 6]
+
+[[part]]
+match = "TPS62A01"
+doc = "Texas Instruments SLUSEG9E"
+ref = [0.6, 5]
+
+[[part]]
+match = "TLV62568"
+doc = "Texas Instruments SLVSD89B"
+supply = [2.5, 5.5, 4]
+supply_max = [6, 4]
+ref = [0.6, 5]
+
+[[part]]
+match = "TLV62569"
+doc = "Texas Instruments SLVSDG1C"
+supply = [2.5, 5.5, 4]
+supply_max = [6, 3]
+ref = [0.6, 4]
+
+[[part]]
+match = "TPS61023"
+doc = "Texas Instruments SLVSF14B"
+supply = [0.5, 5.5, 4]
+supply_max = [7, 4]
+ref = [0.595, 5]
+
+[[part]]
+match = "TPS61022"
+doc = "Texas Instruments SLVSDX7D"
+supply = [0.5, 5.5, 5]
+supply_max = [7, 4]
+ref = [0.6, 5]
+
+[[part]]
+match = "TPS61230A"
+doc = "Texas Instruments SLVSCZ5B"
+supply = [2.5, 4.5, 4]
+supply_max = [6, 4]
+ref = [1.195, 5]
+
+[[part]]
+match = "TPS6300[0-2]"
+doc = "Texas Instruments SLVS520C"
+supply = [1.8, 5.5, 4]
+supply_max = [7, 4]
+ref = [0.5, 5]
+
+[[part]]
+match = "TPS6303[01]"
+doc = "Texas Instruments SLVS696D"
+supply = [1.8, 5.5, 4]
+supply_max = [7, 4]
+ref = [0.5, 5]
+
+[[part]]
+match = "TPS6306[01]"
+doc = "Texas Instruments SLVSA92C"
+supply = [2.5, 12, 5]
+supply_max = [17, 5]
+ref = [0.5, 15]
+
+[[part]]
+match = "TPS63070"
+doc = "Texas Instruments SLVSC58B"
+supply = [2, 16, 4]
+supply_max = [20, 4]
+ref = [0.8, 7]
+
+[[part]]
+match = "TPS63802"
+doc = "Texas Instruments SLVSEU9D"
+supply = [1.3, 5.5, 5]
+supply_max = [6, 5]
+ref = [0.5, 6]
+
+[[part]]
+match = "TPS631000"
+doc = "Texas Instruments SLVSFH3C"
+supply = [1.6, 5.5, 4]
+supply_max = [6, 4]
+ref = [0.5, 5]
+
+[[part]]
+match = "TLV61046A"
+doc = "Texas Instruments SLVSD82B"
+ref = [0.795, 12]
+
+[[part]]
+match = "LMR51430"
+doc = "Texas Instruments SLUSEF4A"
+supply = [4.5, 36, 4]
+supply_max = [38, 4]
+ref = [0.6, 5]
+
+[[part]]
+match = "LMR54406"
+doc = "Texas Instruments SLUSEG8E"
+ref = [0.8, 5]
+
+[[part]]
+match = "LMR33630"
+doc = "Texas Instruments SNVSAN3F"
+supply_max = [38, 6]
+ref = [1.0, 7]
+
+[[part]]
+match = "LMR36015"
+doc = "Texas Instruments SNVSB49D"
+supply = [4.2, 60, 5]
+supply_max = [66, 5]
+ref = [1.0, 6]
+
+[[part]]
+match = "LMR38010"
+doc = "Texas Instruments SNVSC73B"
+supply = [4.2, 80, 4]
+supply_max = [85, 4]
+ref = [1.0, 5]
+
+[[part]]
+match = "LM5017"
+doc = "Texas Instruments SNVS783K"
+supply = [7.5, 100, 4]
+supply_max = [100, 4]
+ref = [1.225, 5]
+
+[[part]]
+match = "LM5164"
+doc = "Texas Instruments SNVSAU4D"
+supply = [6, 100, 4]
+supply_max = [100, 4]
+ref = [1.2, 5]
+
+[[part]]
+match = "AP63(?:20[0135])"
+doc = "Diodes DS41326 Rev. 3-2"
+supply = [3.8, 32, 4]
+supply_max = [35, 4]
+ref = [0.8, 5]
+
+[[part]]
+match = "AP3429"
+doc = "Diodes DS36561 Rev. 4-3"
+supply = [2.7, 5.5, 4]
+supply_max = [6, 4]
+ref = [0.6, 5]
+
+[[part]]
+match = "SY8089"
+doc = "Silergy SY8089 Rev. 0.9A"
+supply = [2.7, 5.5, 2]
+supply_max = [6, 2]
+ref = [0.6, 4]
+
+[[part]]
+match = "MP2307"
+doc = "Monolithic Power Systems MP2307 Rev. 1.9"
+supply = [4.75, 23, 2]
+ref = [0.925, 2]
+
+[[part]]
+match = "TPS62A02"
+doc = "Texas Instruments SLUSEG9E"
+supply = [2.5, 5.5, 4]
+supply_max = [6.5, 4]
+ref = [0.6, 5]
+
+[[part]]
+match = "TPS6217[0-3]"
+doc = "Texas Instruments SLVSAT8E"
+supply = [3, 17, 4]
+supply_max = [20, 4]
+ref = [0.8, 5]
+
+[[part]]
+match = "TPS6282[1-3]"
+doc = "Texas Instruments SLVSDV6C"
+supply = [2.4, 5.5, 4]
+supply_max = [6, 4]
+ref = [0.6, 5]
+
+[[part]]
+match = "TPS62200"
+doc = "Texas Instruments SLVS417F"
+supply = [2.5, 6, 4]
+supply_max = [7, 3]
+ref = [0.5, 8]
+
+[[part]]
+match = "TPS61099"
+doc = "Texas Instruments SLVSD88M"
+supply = [0.7, 5.5, 4]
+ref = [1, 5]
+
+[[part]]
+match = "TLV61070A?"
+doc = "Texas Instruments SLVSGK6B"
+supply = [0.5, 5.5, 4]
+supply_max = [7, 4]
+ref = [0.5, 5]
+
+[[part]]
+match = "TPS560430"
+doc = "Texas Instruments SLVSE22B"
+supply = [4, 36, 5]
+supply_max = [38, 4]
+
+[[part]]
+match = "LMR36520"
+doc = "Texas Instruments SNVSBF0C"
+supply = [4.2, 65, 5]
+supply_max = [70, 5]
+ref = [1, 6]
+
+[[part]]
+match = "LM3671"
+doc = "Texas Instruments SNVS294S"
+supply = [2.7, 5.5, 5]
+supply_max = [6, 4]
+ref = [0.5, 6]
+
+[[part]]
+match = "AP64501"
+doc = "Diodes DS41980 Rev. 5-2"
+supply = [3.8, 40, 5]
+ref = [0.8, 6]
+
+[[part]]
+match = "AP3441"
+doc = "Diodes DS39754 Rev. 3-2"
+supply = [2.7, 5.5, 4]
+supply_max = [6, 4]
+ref = [0.6, 5]
+
+# --- microcontrollers and radio modules ---
+
+[[part]]
+match = "ESP32-WROOM-32U?E"
+doc = "Espressif ESP32-WROOM-32E v2.1"
+supply = [3.0, 3.6, 28]
+supply_max = [3.6, 28]
+io_over = [0.3, 28]
+input_high = [0.75, 1, 28]
+
+[[part]]
+match = "ESP32-S3-WROOM-[12]U?"
+doc = "Espressif ESP32-S3-WROOM-1 v1.8"
+supply = [3.0, 3.6, 27]
+supply_max = [3.6, 27]
+io_over = [0.3, 27]
+input_high = [0.75, 1, 27]
+
+[[part]]
+match = "ESP32-S3-MINI-1U?"
+doc = "Espressif ESP32-S3-MINI-1 v1.7"
+supply = [3.0, 3.6, 27]
+supply_max = [3.6, 27]
+io_over = [0.3, 27]
+input_high = [0.75, 1, 27]
+
+[[part]]
+match = "ESP32-C3-WROOM-02U?"
+doc = "Espressif ESP32-C3-WROOM-02 v1.7"
+supply = [3.0, 3.6, 21]
+supply_max = [3.6, 21]
+io_over = [0.3, 21]
+input_high = [0.75, 1, 21]
+
+[[part]]
+match = "ESP32-C3-MINI-1U?"
+doc = "Espressif ESP32-C3-MINI-1 v2.3"
+supply = [3.0, 3.6, 21]
+supply_max = [3.6, 21]
+io_over = [0.3, 21]
+input_high = [0.75, 1, 21]
+
+[[part]]
+match = "ESP32-C6-WROOM-1U?"
+doc = "Espressif ESP32-C6-WROOM-1 v1.4"
+supply = [3.0, 3.6, 26]
+supply_max = [3.6, 26]
+io_over = [0.3, 26]
+input_high = [0.75, 1, 26]
+
+[[part]]
+match = "ESP32-S3(?:F[HN]\\d(?:R2)?|R\\d+V?)?$"
+doc = "Espressif ESP32-S3 v2.2"
+supply_max = [3.6, 64]
+io_over = [0.3, 65]
+input_high = [0.75, 1, 65]
+
+[[part]]
+match = "ESP32-S2(?:F[HN]\\d(?:R2)?|R2)?$"
+doc = "Espressif ESP32-S2 v1.9"
+supply_max = [3.6, 48]
+io_over = [0.3, 49]
+input_high = [0.75, 1, 49]
+
+[[part]]
+match = "ESP32-C3(?:F[HN]\\dX?)?$"
+doc = "Espressif ESP32-C3 v2.5"
+supply_max = [3.6, 55]
+io_over = [0.3, 56]
+input_high = [0.75, 1, 56]
+
+[[part]]
+match = "ESP32-C6(?:F[HN]\\d)?$"
+doc = "Espressif ESP32-C6 v1.6"
+supply_max = [3.6, 64]
+io_over = [0.3, 65]
+input_high = [0.75, 1, 65]
+
+[[part]]
+match = "ESP32(?:-(?:WROOM-32|WROVER|SOLO|PICO-D4|D0WD|D2WD|S0WD|U4WDH)|$)"
+doc = "Espressif ESP32 v5.3"
+supply_max = [3.6, 51]
+io_over = [0.3, 52]
+input_high = [0.75, 1, 52]
+
+[[part]]
+match = "ESP8266EX|ESP-(?:01|07|12)[A-Z]?|ESP-WROOM-02"
+doc = "Espressif ESP8266EX v7.1"
+supply = [2.5, 3.6, 24]
+io_max = [3.6, 24]
+input_high = [0.75, 1, 24]
+
+[[part]]
+match = "RP2040"
+doc = "Raspberry Pi RP2040, build 23a2d62c06e7"
+io_over = [0.5, 592]
+[part.pins]
+IOVDD = { supply = [1.62, 3.63, 599], supply_max = [3.63, 591] }
+USB_VDD = { supply = [3.135, 3.63, 599] }
+ADC_AVDD = { supply = [1.62, 3.63, 599] }
+"VREG_V?IN" = { supply = [1.62, 3.63, 599] }
+DVDD = { supply = [1.05, 1.16, 599] }
+
+[[part]]
+match = "STM32F030"
+doc = "STMicroelectronics DS9773 Rev 5"
+supply = [2.4, 3.6, 44]
+supply_max = [4.0, 43]
+
+[[part]]
+match = "STM32F072"
+doc = "STMicroelectronics DS9826 Rev 6"
+supply = [2.0, 3.6, 53]
+supply_max = [4.0, 51]
+
+[[part]]
+match = "STM32F103"
+doc = "STMicroelectronics DS5319 Rev 20"
+supply = [2.0, 3.6, 38]
+supply_max = [4.0, 37]
+
+[[part]]
+match = "STM32F303"
+doc = "STMicroelectronics DS9118 Rev 14"
+supply = [2.0, 3.6, 60]
+supply_max = [4.0, 58]
+
+[[part]]
+match = "STM32F401"
+doc = "STMicroelectronics DS9716 Rev 11"
+supply = [1.7, 3.6, 59]
+supply_max = [4.0, 57]
+
+[[part]]
+match = "STM32F40[57]"
+doc = "STMicroelectronics DS8626 Rev 12"
+supply = [1.8, 3.6, 81]
+supply_max = [4.0, 80]
+
+[[part]]
+match = "STM32F411"
+doc = "STMicroelectronics DS10314 Rev 8"
+supply = [1.7, 3.6, 63]
+supply_max = [4.0, 61]
+
+[[part]]
+match = "STM32F446"
+doc = "STMicroelectronics DS10693 Rev 11"
+supply = [1.7, 3.6, 76]
+supply_max = [4.0, 73]
+
+[[part]]
+match = "STM32G030"
+doc = "STMicroelectronics DS12991 Rev 6"
+supply = [2.0, 3.6, 41]
+supply_max = [4.0, 40]
+
+[[part]]
+match = "STM32G031"
+doc = "STMicroelectronics DS12992 Rev 4"
+supply = [1.7, 3.6, 46]
+supply_max = [4.0, 45]
+
+[[part]]
+match = "STM32G071"
+doc = "STMicroelectronics DS12232 Rev 5"
+supply = [1.7, 3.6, 56]
+supply_max = [4.0, 55]
+
+[[part]]
+match = "STM32G0B1"
+doc = "STMicroelectronics DS13560 Rev 6"
+supply = [1.7, 3.6, 67]
+supply_max = [4.0, 66]
+
+[[part]]
+match = "STM32G431"
+doc = "STMicroelectronics DS12589 Rev 6"
+supply = [1.71, 3.6, 71]
+
+[[part]]
+match = "STM32H723"
+doc = "STMicroelectronics DS13313 Rev 5"
+supply = [1.62, 3.6, 90]
+
+[[part]]
+match = "STM32H743"
+doc = "STMicroelectronics DS12110 Rev 11"
+supply = [1.62, 3.6, 105]
+supply_max = [4.0, 103]
+
+[[part]]
+match = "STM32L072"
+doc = "STMicroelectronics DS10689 Rev 5"
+supply = [1.65, 3.6, 64]
+supply_max = [4.0, 62]
+
+[[part]]
+match = "STM32L432"
+doc = "STMicroelectronics DS11451 Rev 4"
+supply = [1.71, 3.6, 67]
+supply_max = [4.0, 65]
+
+[[part]]
+match = "STM32WB55"
+doc = "STMicroelectronics DS11929 Rev 18"
+supply = [1.71, 3.6, 86]
+supply_max = [4.0, 84]
+
+[[part]]
+match = "(?:AT)?SAMD21"
+doc = "Microchip DS40001882L"
+supply = [1.62, 3.63, 952]
+supply_max = [3.8, 952]
+io_over = [0.3, 952]
+[part.pins]
+VDDCORE = {}
+
+[[part]]
+match = "ATMEGA328"
+doc = "Microchip DS40002061B"
+supply = [1.8, 5.5, 2]
+supply_max = [6, 308]
+io_over = [0.5, 308]
+[part.pins]
+".*RESET.*" = {}
+
+[[part]]
+match = "ATMEGA32U4"
+doc = "Microchip ATmega16U4/32U4 Rev 2.0"
+supply = [2.7, 5.5, 2]
+[part.pins]
+UVCC = {}
+UCAP = {}
+
+[[part]]
+match = "NRF24L01"
+doc = "Nordic Semiconductor nRF24L01+ rev 1.0"
+supply = [1.9, 3.6, 13]
+supply_max = [3.6, 12]
+io_max = [5.25, 12]
+
+[[part]]
+match = "SX126[12]"
+doc = "Semtech SX1261/2 Rev. 1.1"
+supply = [1.8, 3.7, 14]
+supply_max = [3.9, 14]
+
+[[part]]
+match = "RFM9[5-8]"
+doc = "HopeRF RFM95/96/97/98(W) V1.0"
+supply = [1.8, 3.7, 12]
+supply_max = [3.9, 12]
+
+[[part]]
+match = "CC1101"
+doc = "Texas Instruments SWRS061I"
+supply = [1.8, 3.6, 8]
+supply_max = [3.9, 8]
+io_over = [0.3, 8]
+
+[[part]]
+match = "ATTINY[248]5"
+doc = "Microchip ATtiny25/45/85 Rev. 2586Q"
+supply = [1.8, 5.5, 1]
+
+# --- memory ---
+
+[[part]]
+match = "W25Q128JV"
+doc = "Winbond W25Q128JV-DTR Rev. C"
+supply = [2.7, 3.6, 86]
+supply_max = [4.6, 86]
+io_over = [0.4, 86]
+
+[[part]]
+match = "24LC256"
+doc = "Microchip DS21203M"
+supply = [2.5, 5.5, 2]
+
+[[part]]
+match = "W25Q16JV"
+doc = "Winbond W25Q16JV Rev. H"
+supply = [2.7, 3.6, 58]
+supply_max = [4.6, 58]
+
+[[part]]
+match = "W25Q32JV"
+doc = "Winbond W25Q32JV Rev. G"
+supply = [2.7, 3.6, 60]
+supply_max = [4.6, 60]
+io_over = [0.4, 60]
+
+[[part]]
+match = "W25Q64JV"
+doc = "Winbond W25Q64JV Rev. J"
+supply = [2.7, 3.6, 60]
+supply_max = [4.6, 60]
+io_over = [0.4, 60]
+
+[[part]]
+match = "(?:AT)?24C(?:32|64)(?!\\w)"
+doc = "Microchip (Atmel) 0336"
+supply = [1.8, 5.5, 4]
+supply_max = [6.25, 2]
+
+[[part]]
+match = "M24C64"
+doc = "STMicroelectronics DS6638 Rev 38"
+supply = [1.6, 5.5, 20]
+supply_max = [6.5, 19]
+
+# --- sensors ---
+
+[[part]]
+match = "BME280"
+doc = "Bosch BME280 revision 1.24"
+io_over = [0.3, 13]
+[part.pins]
+"VDD\\w*" = { supply = [1.2, 3.6, 8], supply_max = [4.25, 13] }
+
+[[part]]
+match = "BMP280"
+doc = "Bosch BMP280 revision 1.26"
+io_over = [0.3, 9]
+[part.pins]
+"VDD\\w*" = { supply = [1.2, 3.6, 7], supply_max = [4.25, 9] }
+
+[[part]]
+match = "BME680"
+doc = "Bosch BST-BME680-DS001-09"
+io_over = [0.3, 13]
+[part.pins]
+"VDD\\w*" = { supply = [1.2, 3.6, 7], supply_max = [4.25, 13] }
+
+[[part]]
+match = "BMP390"
+doc = "Bosch BST-BMP390-DS002-07"
+io_over = [0.3, 9]
+[part.pins]
+"VDD\\w*" = { supply = [1.2, 3.6, 7], supply_max = [3.6, 9] }
+
+[[part]]
+match = "BMP581"
+doc = "Bosch BST-BMP581-DS004-13"
+io_over = [0.3, 13]
+[part.pins]
+"VDD\\w*" = { supply = [1.08, 3.6, 10], supply_max = [4.3, 13] }
+
+[[part]]
+match = "BMI160"
+doc = "Bosch BMI160 revision 1.0"
+io_over = [0.3, 11]
+[part.pins]
+"VDD\\w*" = { supply = [1.2, 3.6, 7], supply_max = [4.25, 11] }
+
+[[part]]
+match = "BMI270"
+doc = "Bosch BMI270 revision 1.6"
+io_over = [0.3, 16]
+[part.pins]
+"VDD\\w*" = { supply = [1.2, 3.6, 11], supply_max = [4, 16] }
+
+[[part]]
+match = "BNO055"
+doc = "Bosch BNO055 revision 1.8"
+supply = [1.7, 3.6, 13]
+io_over = [0.3, 18]
+[part.pins]
+VDD = { supply = [2.4, 3.6, 13], supply_max = [4.2, 18] }
+VDDIO = { supply = [1.7, 3.6, 13], supply_max = [3.6, 18] }
+
+[[part]]
+match = "LIS3DH"
+doc = "STMicroelectronics DocID17530 Rev 2"
+[part.pins]
+"VDD\\w*" = { supply = [1.71, 3.6, 12], supply_max = [4.8, 15] }
+
+[[part]]
+match = "LSM6DS3TR"
+doc = "STMicroelectronics DocID030071 Rev 3"
+io_over = [0.3, 29]
+[part.pins]
+"VDD\\w*" = { supply = [1.62, 3.6, 24], supply_max = [4.8, 29] }
+
+[[part]]
+match = "LIS2DH12"
+doc = "STMicroelectronics DocID025056 Rev 6"
+[part.pins]
+"VDD\\w*" = { supply = [1.71, 3.6, 12], supply_max = [4.8, 15] }
+
+[[part]]
+match = "LPS22HB"
+doc = "STMicroelectronics DocID027083 Rev 6"
+[part.pins]
+"VDD\\w*" = { supply = [1.7, 3.6, 11], supply_max = [4.8, 14] }
+
+[[part]]
+match = "MPU-?6050"
+doc = "InvenSense MPU-6000/6050 revision 3.4"
+[part.pins]
+VDD = { supply = [2.375, 3.46, 12] }
+
+[[part]]
+match = "ICM-?42688"
+doc = "TDK InvenSense ICM-42688-P revision 1.2"
+io_over = [0.5, 18]
+[part.pins]
+"VDD\\w*" = { supply = [1.71, 3.6, 13], supply_max = [4, 18] }
+
+[[part]]
+match = "HMC5883L"
+doc = "Honeywell HMC5883L Rev E"
+[part.pins]
+"VDD\\w*" = { supply_max = [4.8, 3] }
+
+[[part]]
+match = "MMA8452Q?"
+doc = "Freescale MMA8452Q Rev. 8.1"
+io_over = [0.3, 9]
+[part.pins]
+"VDD\\w*" = { supply_max = [3.6, 9] }
+
+[[part]]
+match = "SHT4[015X]"
+doc = "Sensirion SHT4x version 6.4"
+supply = [1.08, 3.6, 9]
+io_over = [0.3, 10]
+
+[[part]]
+match = "TMP102"
+doc = "Texas Instruments SBOS397I"
+supply = [1.4, 3.6, 4]
+supply_max = [4, 4]
+
+[[part]]
+match = "TMP117"
+doc = "Texas Instruments SNOSD82D"
+supply = [1.7, 5.5, 5]
+supply_max = [6, 5]
+
+[[part]]
+match = "BH1750"
+doc = "ROHM BH1750FVI Rev. D"
+supply = [2.4, 3.6, 1]
+supply_max = [4.5, 1]
+
+[[part]]
+match = "VEML7700"
+doc = "Vishay VEML7700 Rev. 1.8"
+supply = [2.5, 3.6, 2]
+
+[[part]]
+match = "OPT3001"
+doc = "Texas Instruments SBOS853C"
+supply = [1.6, 3.6, 4]
+supply_max = [6, 4]
+
+[[part]]
+match = "HX711"
+doc = "Avia Semiconductor HX711"
+supply = [2.6, 5.5, 1]
+
+[[part]]
+match = "DS18B20"
+doc = "Maxim DS18B20"
+supply = [3.0, 5.5, 24]
+supply_max = [6, 24]
+
+[[part]]
+match = "MAX31855"
+doc = "Maxim 19-5793 Rev 2"
+supply = [3.0, 3.6, 2]
+
+[[part]]
+match = "HC-?SR04"
+doc = "HC-SR04 user manual"
+supply = [5, 5, 1]
+
+# --- analog ---
+
+[[part]]
+match = "ADS111[345]"
+doc = "Texas Instruments SBAS444E"
+supply = [2, 5.5, 4]
+supply_max = [7, 4]
+io_max = [5.5, 4]
+
+[[part]]
+match = "ADS101[345]"
+doc = "Texas Instruments SBAS473F"
+supply = [2, 5.5, 4]
+supply_max = [7, 4]
+io_max = [5.5, 4]
+
+[[part]]
+match = "INA219"
+doc = "Texas Instruments SBOS448G"
+supply_max = [6, 4]
+
+[[part]]
+match = "INA226"
+doc = "Texas Instruments SBOS547C"
+supply_max = [6, 4]
+
+[[part]]
+match = "INA228"
+doc = "Texas Instruments SLYS021A"
+supply = [2.7, 5.5, 4]
+supply_max = [6, 3]
+
+[[part]]
+match = "INA3221"
+doc = "Texas Instruments SBOS576C"
+supply = [2.7, 5.5, 4]
+supply_max = [6, 4]
+
+[[part]]
+match = "INA[1234]?180"
+doc = "Texas Instruments SBOS741H"
+supply = [2.7, 5.5, 7]
+supply_max = [6, 7]
+
+[[part]]
+match = "INA240"
+doc = "Texas Instruments SBOS662C"
+supply = [2.7, 5.5, 4]
+supply_max = [6, 4]
+
+[[part]]
+match = "MCP300[48]"
+doc = "Microchip DS21295D"
+supply_max = [7, 3]
+io_over = [0.6, 3]
+
+[[part]]
+match = "MCP4725"
+doc = "Microchip DS22039D"
+supply = [2.7, 5.5, 3]
+supply_max = [6.5, 3]
+io_over = [0.3, 3]
+
+[[part]]
+match = "LM358"
+doc = "Texas Instruments SLOS068AB"
+supply = [3, 36, 5]
+supply_max = [40, 4]
+
+[[part]]
+match = "LM324"
+doc = "Texas Instruments SLOS066AE"
+supply = [3, 36, 6]
+supply_max = [40, 5]
+
+[[part]]
+match = "LMV3(?:58|21|24)"
+doc = "Texas Instruments SLOS263Y"
+supply = [2.7, 5.5, 5]
+supply_max = [5.5, 5]
+
+[[part]]
+match = "TL07[124](?!H)"
+doc = "Texas Instruments SLOS080W"
+supply = [4.5, 40, 11]
+supply_max = [42, 10]
+
+[[part]]
+match = "TLV906[124]"
+doc = "Texas Instruments SBOS839N"
+supply = [1.8, 5.5, 10]
+supply_max = [6, 10]
+
+[[part]]
+match = "MCP600[124]"
+doc = "Microchip DS20001733L"
+supply = [1.8, 6, 3]
+supply_max = [7, 3]
+
+[[part]]
+match = "OPA2?4?192"
+doc = "Texas Instruments SBOS620E"
+supply = [4.5, 36, 6]
+supply_max = [40, 6]
+
+[[part]]
+match = "LM(?:393|2903)"
+doc = "Texas Instruments SLCS005AH"
+supply = [2, 36, 4]
+supply_max = [38, 4]
+
+[[part]]
+match = "(?:NE|SA|NA)555"
+doc = "Texas Instruments SLFS022K"
+supply = [4.5, 16, 4]
+supply_max = [18, 4]
+
+[[part]]
+match = "TLC555"
+doc = "Texas Instruments SLFS043K"
+supply = [2, 15, 4]
+supply_max = [18, 4]
+
+[[part]]
+match = "LM386"
+doc = "Texas Instruments SNAS545D"
+supply = [4, 12, 4]
+
+[[part]]
+match = "PAM8403"
+doc = "Diodes DS36439 Rev. 2-3"
+supply = [2.5, 5.5, 3]
+supply_max = [6, 3]
+
+[[part]]
+match = "PCM510[0-2]A?"
+doc = "Texas Instruments SLAS859C"
+supply_max = [3.9, 6]
+
+# --- bus chips ---
+
+[[part]]
+match = "TCA9548A?"
+doc = "Texas Instruments SCPS207H"
+supply_max = [7, 4]
+io_max = [7, 4]
+
+[[part]]
+match = "TCA9535"
+doc = "Texas Instruments SCPS201F"
+supply = [1.65, 5.5, 6]
+supply_max = [6, 5]
+io_max = [6, 5]
+
+[[part]]
+match = "PCA9555"
+doc = "Texas Instruments SCPS131J"
+supply = [2.3, 5.5, 5]
+supply_max = [6, 5]
+io_max = [6, 5]
+
+[[part]]
+match = "PCF8574A?"
+doc = "Texas Instruments SCPS068K"
+supply = [2.5, 6, 4]
+supply_max = [6.5, 4]
+io_over = [0.5, 4]
+
+[[part]]
+match = "PCF8575"
+doc = "Texas Instruments SCPS121I"
+supply = [2.5, 5.5, 4]
+supply_max = [6.5, 4]
+io_over = [0.5, 4]
+
+[[part]]
+match = "TCA8418"
+doc = "Texas Instruments SCPS215G"
+supply = [1.65, 3.6, 4]
+supply_max = [4.6, 4]
+io_max = [4.6, 4]
+
+[[part]]
+match = "MCP23017"
+doc = "Microchip DS20001952C"
+supply = [1.8, 5.5, 1]
+
+[[part]]
+match = "PCA9685"
+doc = "NXP PCA9685 Rev. 4"
+supply_max = [6, 38]
+io_max = [5.5, 38]
+
+[[part]]
+match = "SN65HVD23[012]"
+doc = "Texas Instruments SLOS346O"
+supply = [3, 3.6, 6]
+supply_max = [6, 5]
+io_over = [0.5, 5]
+
+[[part]]
+match = "TCAN33[0-9]"
+doc = "Texas Instruments SLLSEQ7F"
+supply = [3, 3.6, 5]
+supply_max = [5, 5]
+io_max = [5, 5]
+
+[[part]]
+match = "MCP2551"
+doc = "Microchip DS20001667G"
+supply = [4.5, 5.5, 9]
+supply_max = [7, 8]
+io_over = [0.3, 8]
+
+[[part]]
+match = "MCP256[12]"
+doc = "Microchip DS20005167C"
+[part.pins]
+VDD = { supply = [4.5, 5.5, 13] }
+VIO = { supply = [1.8, 5.5, 13] }
+
+[[part]]
+match = "MCP2515"
+doc = "Microchip DS20001801J"
+supply = [2.7, 5.5, 74]
+supply_max = [7, 73]
+io_over = [1, 73]
+input_high = [0.7, 1, 74]
+
+[[part]]
+match = "SN65HVD7[258]"
+doc = "Texas Instruments SLLSE11H"
+supply_max = [5, 5]
+
+[[part]]
+match = "SN65HVD308[258]E?"
+doc = "Texas Instruments SLLS562O"
+supply = [4.5, 5.5, 7]
+supply_max = [7, 6]
+io_over = [0.3, 6]
+
+[[part]]
+match = "THVD14[15][0-9]"
+doc = "Texas Instruments SLLSEY3E"
+supply = [3, 5.5, 9]
+supply_max = [7, 8]
+io_max = [5.7, 8]
+
+[[part]]
+match = "MAX3232"
+doc = "Texas Instruments SLLS410O"
+supply = [3, 5.5, 4]
+supply_max = [6, 4]
+
+[[part]]
+match = "MAX232"
+doc = "Texas Instruments SLLS047N"
+supply = [4.5, 5.5, 4]
+supply_max = [6, 4]
+
+[[part]]
+match = "CP2102N"
+doc = "Silicon Labs CP2102N Rev. 1.5"
+[part.pins]
+VDD = { supply = [3.0, 3.6, 10], supply_max = [4.2, 15] }
+
+[[part]]
+match = "USB251[234]B?"
+doc = "Microchip DS00001692C"
+[part.pins]
+VDD33 = { supply = [3.0, 3.6, 39], supply_max = [4.6, 39] }
+VDDA33 = { supply = [3.0, 3.6, 39], supply_max = [4.6, 39] }
+
+[[part]]
+match = "W5500"
+doc = "WIZnet W5500 version 1.1.0"
+supply = [2.97, 3.63, 59]
+supply_max = [4.6, 58]
+io_max = [6, 58]
+
+[[part]]
+match = "LAN87[24]0"
+doc = "Microchip DS00002165B"
+supply = [1.6, 3.6, 11]
+supply_max = [3.6, 52]
+[part.pins]
+VDDCR = { supply_max = [1.5, 52] }
+
+[[part]]
+match = "TXS0108E?"
+doc = "Texas Instruments SCES642L"
+[part.pins]
+VCCA = { supply = [1.4, 3.6, 6], supply_max = [4.6, 5] }
+VCCB = { supply = [1.65, 5.5, 6], supply_max = [6.5, 5] }
+
+[[part]]
+match = "TXB0104"
+doc = "Texas Instruments SCES650K"
+[part.pins]
+VCCA = { supply = [1.2, 3.6, 6], supply_max = [4.6, 5] }
+VCCB = { supply = [1.65, 5.5, 6], supply_max = [6.5, 5] }
+
+[[part]]
+match = "CH340[CGENBTKX]?"
+doc = "WCH CH340 datasheet, version 2"
+supply_max = [6, 6]
+io_over = [0.5, 6]
+
+[[part]]
+match = "(?:SN)?74AVC4T245"
+doc = "Texas Instruments SCES576I"
+[part.pins]
+"VCC[AB]" = { supply = [1.2, 3.6, 7], supply_max = [4.6, 6] }
+
+# --- logic ---
+
+[[part]]
+match = "(?:SN)?74HC595"
+doc = "Texas Instruments SCLS041J"
+supply = [2, 6, 4]
+supply_max = [7, 4]
+input_high = [3.15, 4.5, 4]
+
+[[part]]
+match = "(?:SN)?74HC04"
+doc = "Texas Instruments SCLS078H"
+supply = [2, 6, 4]
+supply_max = [7, 4]
+input_high = [3.15, 4.5, 4]
+
+[[part]]
+match = "(?:SN)?74HC14"
+doc = "Texas Instruments SCLS085L"
+supply = [2, 6, 4]
+supply_max = [7, 4]
+
+[[part]]
+match = "(?:SN)?74HC165"
+doc = "Shenzhen Lingxing SN74HC165 (LX), version B1"
+supply = [2, 6, 7]
+supply_max = [7, 7]
+input_high = [3.15, 4.5, 8]
+
+[[part]]
+match = "(?:SN)?74AHC1G125"
+doc = "Texas Instruments SCLS377M"
+supply = [2, 5.5, 4]
+supply_max = [7, 4]
+io_max = [7, 4]
+input_high = [3.85, 5.5, 4]
+
+[[part]]
+match = "(?:SN)?74AHCT125"
+doc = "Texas Instruments SCLS264R"
+supply = [4.5, 5.5, 5]
+supply_max = [7, 5]
+io_max = [7, 5]
+
+[[part]]
+match = "(?:SN)?74AHCT1G125"
+doc = "Texas Instruments SCLS378P"
+supply = [4.5, 5.5, 4]
+supply_max = [7, 4]
+io_max = [7, 4]
+
+[[part]]
+match = "(?:SN)?74HCT245"
+doc = "Texas Instruments SCLS020H"
+supply = [4.5, 5.5, 4]
+supply_max = [7, 4]
+
+[[part]]
+match = "(?:SN)?74HCT574"
+doc = "Texas Instruments SCLS177H"
+supply = [4.5, 5.5, 4]
+supply_max = [7, 4]
+
+[[part]]
+match = "(?:CD|SN)?74HCT125"
+doc = "Texas Instruments SCHS415A"
+supply = [4.5, 5.5, 4]
+supply_max = [7, 4]
+
+[[part]]
+match = "(?:SN)?74LS04"
+doc = "Texas Instruments SDLS029C"
+supply = [4.75, 5.25, 5]
+supply_max = [7, 5]
+
+[[part]]
+match = "(?:SN)?74LS245"
+doc = "Texas Instruments SDLS146B"
+supply = [4.75, 5.25, 4]
+supply_max = [7, 4]
+
+[[part]]
+match = "(?:SN)?74LVC1G125"
+doc = "Texas Instruments SCES223U"
+supply = [1.65, 5.5, 5]
+supply_max = [6.5, 4]
+io_max = [6.5, 4]
+input_high = [0.7, 1, 5]
+
+[[part]]
+match = "(?:SN)?74LVC1G17"
+doc = "Texas Instruments SCES351Y"
+supply_max = [6.5, 4]
+io_max = [6.5, 4]
+
+[[part]]
+match = "(?:SN)?74LVC2G17"
+doc = "Texas Instruments SCES381O"
+supply = [1.65, 5.5, 4]
+supply_max = [6.5, 4]
+io_max = [6.5, 4]
+
+[[part]]
+match = "(?:SN)?74LVC1T45"
+doc = "Texas Instruments SCES515N"
+supply = [1.65, 5.5, 4]
+supply_max = [6.5, 4]
+
+[[part]]
+match = "(?:SN)?74LVC8T245"
+doc = "Texas Instruments SCES584D"
+supply = [1.65, 5.5, 7]
+supply_max = [6.5, 6]
+
+[[part]]
+match = "(?:SN)?74LVC245A?"
+doc = "Texas Instruments SCAS218Y"
+supply = [1.65, 3.6, 5]
+supply_max = [6.5, 4]
+io_max = [6.5, 4]
+
+[[part]]
+match = "(?:SN)?74HC138"
+doc = "Texas Instruments SCLS107G"
+supply = [2, 6, 4]
+supply_max = [7, 4]
+
+[[part]]
+match = "(?:SN)?74HC00"
+doc = "Texas Instruments SCLS181H"
+supply = [2, 6, 4]
+supply_max = [7, 4]
+
+[[part]]
+match = "(?:SN)?74HC08"
+doc = "Texas Instruments SCLS081J"
+supply = [2, 6, 4]
+supply_max = [7, 4]
+
+[[part]]
+match = "(?:SN)?74HC125"
+doc = "Texas Instruments SCLS104F"
+supply = [2, 6, 4]
+supply_max = [7, 4]
+
+[[part]]
+match = "(?:SN)?74HC164"
+doc = "Texas Instruments SCLS115G"
+supply = [2, 6, 6]
+supply_max = [7, 6]
+input_high = [3.15, 4.5, 6]
+
+[[part]]
+match = "(?:SN)?74LS373"
+doc = "Texas Instruments SDLS165B"
+supply = [4.75, 5.25, 6]
+supply_max = [7, 6]
+
+[[part]]
+match = "(?:SN)?74LVC1G07"
+doc = "Texas Instruments SCES296AG"
+supply = [1.65, 5.5, 5]
+supply_max = [6.5, 4]
+io_max = [6.5, 4]
+input_high = [0.7, 1, 5]
+
+[[part]]
+match = "(?:SN)?74LVC1G08"
+doc = "Texas Instruments SCES217AA"
+supply = [1.65, 5.5, 5]
+supply_max = [6.5, 4]
+io_max = [6.5, 4]
+input_high = [0.7, 1, 5]
+
+[[part]]
+match = "(?:SN)?74LVC1G14"
+doc = "Texas Instruments SCES218AA"
+supply = [1.65, 5.5, 6]
+supply_max = [6.5, 5]
+io_max = [6.5, 5]
+
+[[part]]
+match = "(?:SN)?74LVC2G14"
+doc = "Texas Instruments SCES200P"
+supply = [1.65, 5.5, 4]
+supply_max = [6.5, 4]
+io_max = [6.5, 4]
+
+[[part]]
+match = "(?:SN)?74LVC125A?"
+doc = "Texas Instruments SCAS290T"
+supply = [1.65, 3.6, 5]
+supply_max = [6.5, 4]
+io_max = [6.5, 4]
+
+[[part]]
+match = "(?:SN)?74LV1T34"
+doc = "Texas Instruments SCLS743E"
+supply = [1.6, 5.5, 5]
+supply_max = [7, 5]
+io_max = [7, 5]
+
+[[part]]
+match = "CD4051B"
+doc = "Texas Instruments SCHS047O"
+supply_max = [20, 5]
+
+# --- LEDs and their drivers ---
+
+[[part]]
+match = "WS2812B"
+doc = "Worldsemi WS2812B"
+supply = [3.5, 5.3, 2]
+input_high = [0.7, 1, 3]
+
+[[part]]
+match = "SK6812MINI-E"
+doc = "Opsco SK6812MINI-E Rev. 02"
+supply = [3.7, 5.5, 5]
+
+[[part]]
+match = "SK6812-?MINI"
+doc = "Opsco SK6812MINI Rev. 01"
+supply = [3.5, 5.5, 4]
+input_high = [3.4, 5.0, 4]
+
+[[part]]
+match = "TLC5940"
+doc = "Texas Instruments SLVS515D"
+supply = [3, 5.5, 5]
+supply_max = [6, 5]
+io_over = [0.3, 5]
+input_high = [0.8, 1, 5]
+
+[[part]]
+match = "IS31FL3731"
+doc = "Lumissil IS31FL3731 Rev. G"
+supply = [2.7, 5.5, 5]
+supply_max = [6, 5]
+io_over = [0.3, 5]
+
+[[part]]
+match = "TLC5947"
+doc = "Texas Instruments SBVS114B"
+supply = [3, 5.5, 5]
+supply_max = [6, 4]
+io_over = [0.3, 4]
+input_high = [0.7, 1, 5]
+
+[[part]]
+match = "TPS61169"
+doc = "Texas Instruments SNVSA40B"
+supply = [2.7, 5.5, 4]
+
+# --- motors and power ---
+
+[[part]]
+match = "DRV8825"
+doc = "Texas Instruments SLVSA73F"
+[part.pins]
+VMA = { supply = [8.2, 45, 4], supply_max = [47, 4] }
+VMB = { supply = [8.2, 45, 4], supply_max = [47, 4] }
+
+[[part]]
+match = "DRV8833"
+doc = "Texas Instruments SLVSAR1E"
+supply = [2.7, 10.8, 5]
+supply_max = [11.8, 5]
+io_max = [7, 5]
+
+[[part]]
+match = "DRV8871"
+doc = "Texas Instruments SLVSCY9B"
+supply = [6.5, 45, 4]
+supply_max = [50, 3]
+io_max = [7, 3]
+
+[[part]]
+match = "DRV8876"
+doc = "Texas Instruments SLVSDS7B"
+supply = [4.5, 37, 4]
+supply_max = [40, 4]
+io_max = [5.75, 4]
+
+[[part]]
+match = "A4988"
+doc = "Allegro A4988 Rev. 5"
+io_max = [5.5, 2]
+[part.pins]
+VBB1 = { supply = [8, 35, 4], supply_max = [35, 2] }
+VBB2 = { supply = [8, 35, 4], supply_max = [35, 2] }
+VDD = { supply = [3.0, 5.5, 4], supply_max = [5.5, 2] }
+
+[[part]]
+match = "TP4056"
+doc = "Nanjing Top Power TP4056"
+supply = [4.0, 8.0, 2]
+supply_max = [8, 1]
+
+[[part]]
+match = "TP4057"
+doc = "Nanjing Top Power TP4057 Rev. 2.0"
+supply = [4.0, 9.0, 5]
+supply_max = [9, 3]
+
+[[part]]
+match = "MCP7383[12]"
+doc = "Microchip DS20001984G"
+supply = [3.75, 6, 3]
+supply_max = [7, 3]
+
+[[part]]
+match = "TPS2116"
+doc = "Texas Instruments SLVSFG1A"
+supply = [1.6, 5.5, 4]
+supply_max = [6, 4]
+
+[[part]]
+match = "TPS22918"
+doc = "Texas Instruments SLVSD76C"
+supply = [0, 5.5, 4]
+supply_max = [6, 4]
+
+[[part]]
+match = "LM66100"
+doc = "Texas Instruments SLVSEZ8A"
+supply = [1.5, 5.5, 4]
+
+[[part]]
+match = "MCP73871"
+doc = "Microchip DS20002090E"
+supply = [0, 6, 5]
+supply_max = [7, 5]
+
+[[part]]
+match = "TPS2553"
+doc = "Texas Instruments SLVS841G"
+supply = [2.5, 6.5, 5]
+
+[[part]]
+match = "TPS22917"
+doc = "Texas Instruments SLVSDW8B"
+supply = [1, 5.5, 5]
+supply_max = [6, 5]
+
+[[part]]
+match = "TPS22919"
+doc = "Texas Instruments SLVSEN5B"
+supply = [1.6, 5.5, 4]
+supply_max = [6, 4]
+
+[[part]]
+match = "LM66200"
+doc = "Texas Instruments SLVSG04"
+supply = [1.6, 5.5, 4]
+supply_max = [6, 4]

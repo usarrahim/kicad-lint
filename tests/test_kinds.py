@@ -55,6 +55,8 @@ CHIP = "VDD:power_in GND:power_in SDA:bidirectional SCL:input ALERT:output"
         ("U1", "RF_Module:ESP32-WROOM-32", CHIP, Kind.CHIP),
         ("U1", "lib:ESP32-DevKitC", CHIP, Kind.MODULE),
         ("X1", "Oscillator:SG-8002CA", CHIP, Kind.CHIP),
+        ("SW1", "Power_Switch:Load_Switch", "VIN GND EN VOUT", Kind.CHIP),
+        ("SW1", "Switch:SW_SPDT", "A B C", Kind.SWITCH),
         ("J1", "Connector:USB_C_Receptacle", "VBUS GND CC1 CC2", Kind.CONNECTOR),
         ("U1", "Isolator:PC817", "1 2 3 4", Kind.OPTOCOUPLER),
         ("U1", "Isolator:ISO1540", CHIP, Kind.CHIP),

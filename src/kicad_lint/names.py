@@ -52,6 +52,10 @@ _WEAK_SIGNAL_WORD = re.compile(
 )
 
 
+# Analog signals: ANALOG_0_10V, 0-5V_IN.
+_SIGNAL_RANGE = re.compile(r"(?<![\d.])0[-_ ]\d{1,2}V")
+
+
 @lru_cache(maxsize=50_000)
 def clean(name: str) -> str:
     """Upper-case name without KiCad's text markup: ``V_{CC}`` and ``~{RESET}`` become plain."""
@@ -94,6 +98,8 @@ def is_supply(name: str) -> bool:
     """A positive supply such as ``VCC``, ``+3V3_MCU`` or ``VBAT``, but not ``3V3_EN``."""
     words = _words(name)
     if is_ground(name) or is_negative(name) or any(_SIGNAL_WORD.fullmatch(w) for w in words):
+        return False
+    if _SIGNAL_RANGE.search(clean(name)):
         return False
     if any(_POWER_WORD.fullmatch(word) for word in words):
         return True

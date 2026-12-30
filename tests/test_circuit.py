@@ -48,6 +48,41 @@ def test_the_user_can_set_voltages() -> None:
     assert c.voltage(c.design.net("VBAT")) == 4.2
 
 
+@pytest.mark.parametrize(
+    ("text", "net", "volts", "words"),
+    [
+        ("R1 10k +5V A", "+5V", 5.0, "5 V"),
+        ("J1 USB_B_Micro VBUS=VBUS D+= D-= GND=GND", "VBUS", 5.0, "5 V from USB"),
+        ("J1 USB_B_Micro VBUS=$1 GND=GND\nF1 500mA $1 VIN", "VIN", 5.0, "5 V from USB"),
+        (
+            "U1 MCP73831-2-OT VDD=+5V VSS=GND VBAT=CELL STAT=",
+            "CELL",
+            4.2,
+            "up to 4.2 V from a lithium cell",
+        ),
+    ],
+)
+def test_knows_where_a_voltage_comes_from(text: str, net: str, volts: float, words: str) -> None:
+    c = circuit(text)
+    source = c.source(c.design.net(net))
+    assert source is not None
+    assert (source.volts, source.text, source.exact) == (volts, words, words == "5 V")
+
+
+def test_usb_power_delivery_can_give_any_voltage() -> None:
+    c = circuit("J1 USB_C_Receptacle VBUS=VBUS CC1=A CC2=B GND=GND\nU1 CH224K VDD=X CC1=A CC2=B")
+    assert c.source(c.design.net("VBUS")) is None
+
+
+def test_the_voltage_of_usb_stays_on_its_rail() -> None:
+    c = circuit(
+        "J1 USB_B_Micro VBUS=VBUS GND=GND\nF1 500mA VBUS VIN\nSW1 on VBUS B\nNT1 tie GND SHIELD"
+    )
+    sources = {net.title: c.source(net) for net in c.design.nets}
+    volts = {name: source.volts if source else None for name, source in sources.items()}
+    assert volts == {"VBUS": 5, "VIN": 5, "B": None, "GND": 0, "SHIELD": 0}
+
+
 def test_pulls_add_up_the_resistors() -> None:
     c = circuit("R1 1k SDA $1\nR2 10k $1 +3V3\nR3 100k SDA GND\nSW1 reset SDA GND")
     sda = c.design.net("SDA")

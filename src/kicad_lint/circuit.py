@@ -7,6 +7,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
+from typing import NamedTuple
 
 from .kinds import Kind, kind_of
 from .model import Design, Net, Part, Pin
@@ -19,8 +20,9 @@ from .names import (
     is_supply,
     is_supply_pin,
 )
+from .parts import data_for
 from .regulators import part_output
-from .values import parse_rating, parse_value, parse_voltage
+from .values import parse_rating, parse_value, parse_voltage, say_volts
 
 _LETTER = {Kind.RESISTOR: "R", Kind.CAPACITOR: "C", Kind.INDUCTOR: "L", Kind.FERRITE: "R"}
 _DIODES = (Kind.DIODE, Kind.ZENER, Kind.TVS, Kind.LED)
@@ -33,9 +35,27 @@ _SWITCH = re.compile(r"(?:SW|LX|PH|PHASE|SWITCH|VSW|L|SW_?OUT)_?[1-4AB]?")
 _FEEDBACK = re.compile(r"V?FB_?[1-4AB]?|ADJ|VADJ|FEEDBACK|VSENSE|ADJ/GND|GND/ADJ|FB/.*")
 _RAIL_NAME = re.compile(r"\+?\d|\+|V(?:CC|DD|BUS|IN|BAT|SYS)|[AD]V(?:CC|DD)")
 _HIGH_SIDE = re.compile(r"VB[1-3A-C]?|HB[1-3A-C]?|HO[1-3A-C]?|BO?O?ST\w?|H?GH")
+# Chargers for a single lithium cell.
+_CELL_CHARGER = re.compile(
+    r"H?T[PC]40(?:5[4-7])|[LX]TC?4054|MCP738(?:1[12]|3[1-4]|71)|BQ2(?:407|408|409|104|5185|560|561|562|589)"
+    r"|IP5306|TP5000|CN3065|NPM1300"
+)
+# USB Power Delivery: VBUS can be more than 5 V then.
+_POWER_DELIVERY = re.compile(
+    r"CH224|HUSB23|STUSB|FUSB30|IP27|CYPD|TPS65[89]|TPS25[78]|AP33772|AP43771|PTN5110|SW35|MAX7795"
+)
 _REGULATOR_WORDS = re.compile(
     r"regulator|\bldo\b|step.?(?:down|up)|buck|boost|dc.?dc|switcher", re.I
 )
+
+
+class Source(NamedTuple):
+    """The voltage of a rail, in volts and in words."""
+
+    volts: float
+    text: str
+    """``5 V``, ``5 V from USB`` or ``up to 4.2 V from a lithium cell``."""
+    exact: bool = True
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -177,7 +197,7 @@ class Circuit:
 
         inputs, outputs = named(_IN), named(_OUT)
         switches, feedback = named(_SWITCH), named(_FEEDBACK)
-        fixed = part_output(part)
+        fixed, data = part_output(part), data_for(part)
         library = part.symbol.partition(":")[0]
         text = f"{part.description} {part.keywords}"
         if not inputs or not (outputs or switches):
@@ -185,6 +205,7 @@ class Circuit:
         if (
             not library.startswith(("Regulator_Linear", "Regulator_Switching"))
             and fixed is None
+            and not (data and (data.ref or data.dropout))
             and not _REGULATOR_WORDS.search(text)
             and not (feedback and switches)
         ):
@@ -410,12 +431,46 @@ class Circuit:
         """Ferrites, fuses and 0 ohm links carry a voltage on to the next net."""
         for net in self.design.nets:
             if volts.get(id(net)):
-                for other in self.tied(net):
+                for other in self.reach(net, self._feeds, stop_at_rails=False):
                     volts.setdefault(id(other), volts[id(net)])
+
+    def _feeds(self, element: Element) -> bool:
+        """A closed connection between two nets that are not ground."""
+        ends = (element.a.net, element.b.net)
+        return self.is_tie(element) and not any(self.is_ground(net) for net in ends)
 
     def voltage(self, net: Net) -> float | None:
         """The voltage of a rail as far as its name tells. Ground is 0."""
         return self._voltages.get(id(net))
+
+    @cached_property
+    def _sources(self) -> dict[int, Source]:
+        """Rails without a voltage in their name that hang on a USB socket or a lithium cell."""
+        found: dict[int, Source] = {}
+
+        def spread(net: Net, source: Source) -> None:
+            if not self.is_ground(net):
+                nets = self.reach(net, self._feeds, stop_at_rails=False)
+                found.update({id(n): source for n in nets})
+
+        names = {id(part): clean(f"{part.value} {part.symbol}") for part in self.parts}
+        if not any(_POWER_DELIVERY.search(name) for name in names.values()):
+            for part in self.of_kind(Kind.CONNECTOR):
+                if "USB" in names[id(part)]:
+                    for pin in part.pins:
+                        if clean(pin.name).startswith("VBUS"):
+                            spread(pin.net, Source(5.0, "5 V from USB", exact=False))
+        for part in self.of_kind(Kind.CHIP):
+            if any(_CELL_CHARGER.match(clean(name)) for name in (part.value, part.symbol_name)):
+                for pin in part.pins:
+                    if clean(pin.name) in ("BAT", "VBAT", "BATT"):
+                        spread(pin.net, Source(4.2, "up to 4.2 V from a lithium cell", exact=False))
+        return found
+
+    def source(self, net: Net) -> Source | None:
+        """The highest voltage a rail is known to have."""
+        volts = self.voltage(net)
+        return self._sources.get(id(net)) if volts is None else Source(volts, say_volts(volts))
 
     # --- pins ---
 
