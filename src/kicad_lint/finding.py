@@ -33,9 +33,14 @@ class Finding:
     fix: str = ""
     parts: tuple[str, ...] = ()
     nets: tuple[str, ...] = ()
-    place: Place | None = None
+    places: tuple[Place, ...] = ()
+    """Where the parts and pins are drawn, the main thing first."""
     evidence: str = ""
     """Where the limit comes from, for example a datasheet with its page."""
+
+    @property
+    def place(self) -> Place | None:
+        return self.places[0] if self.places else None
 
     @property
     def fingerprint(self) -> str:
@@ -57,7 +62,7 @@ class Problem:
     def finding(self, rule: str, severity: Severity) -> Finding:
         parts: dict[str, None] = {}
         nets: dict[str, None] = {}
-        place = None
+        places: dict[Place, None] = {}
         for item in self.at:
             if isinstance(item, Net):
                 nets[item.title] = None
@@ -69,7 +74,8 @@ class Problem:
             else:
                 parts[item.ref] = None
                 spot = item.place
-            place = place or spot
+            if spot:
+                places[spot] = None
         return Finding(
             rule,
             self.severity or severity,
@@ -77,6 +83,6 @@ class Problem:
             self.fix,
             tuple(parts),
             tuple(nets),
-            place,
+            tuple(places),
             self.evidence,
         )

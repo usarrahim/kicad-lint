@@ -6,6 +6,7 @@ The result is compared with ``kicad-cli`` on real projects, see ``docs/netlist-c
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
@@ -117,6 +118,8 @@ class _Instance:
 
     name: str
     file: Path
+    shown: str
+    """The file as messages name it."""
     sheet: SheetFile
     path: str
     old_path: str
@@ -212,7 +215,7 @@ def load_schematic(path: Path | str) -> Design:
     instances, aliases = _open_sheets(root, design)
     state = _State(root=instances[0].sheet, aliases=aliases)
     for instance in instances:
-        design.sheets.append(Sheet(instance.name, instance.file.name))
+        design.sheets.append(Sheet(instance.name, instance.shown))
         _connect(instance, state, design)
     _join_buses(state)
     _build_nets(state, design)
@@ -259,9 +262,15 @@ def _open_sheets(root: Path, design: Design) -> tuple[list[_Instance], dict[str,
             files[key] = read_sheet(path.read_text(encoding="utf-8", errors="replace"), path.name)
         return files[key]
 
+    def shown(path: Path) -> str:
+        try:
+            return Path(os.path.relpath(path, root.parent)).as_posix()
+        except ValueError:  # on another drive
+            return path.as_posix()
+
     first = read(root)
     variables, aliases = _read_project(root)
-    found = [_Instance("/", root, first, f"/{first.uuid}", "", variables)]
+    found = [_Instance("/", root, root.name, first, f"/{first.uuid}", "", variables)]
 
     def descend(parent: _Instance, chain: tuple[Path, ...]) -> None:
         for sub in parent.sheet.sheets:
@@ -281,6 +290,7 @@ def _open_sheets(root: Path, design: Design) -> tuple[list[_Instance], dict[str,
             child = _Instance(
                 name=name,
                 file=file,
+                shown=shown(file),
                 sheet=sheet,
                 path=f"{parent.path}/{sub.uuid}",
                 old_path=f"{parent.old_path}/{sub.uuid}",
@@ -476,7 +486,8 @@ def _connect_symbol(
                 by_value = library.power and not (old_power_names and lib_pin.hidden)
                 _name_power(here, library, state, node, value if by_value else name, shared)
             if part is not None:
-                place = Place(here.name, here.file.name, at[0] / UNITS_PER_MM, at[1] / UNITS_PER_MM)
+                x, y = at[0] / UNITS_PER_MM, at[1] / UNITS_PER_MM
+                place = Place(here.name, here.shown, x, y, symbol.uuid)
                 state.pins.append(
                     _DrawnPin(
                         node, part, letter, number, unescape(name), kind, lib_pin.hidden, place
@@ -551,9 +562,10 @@ def _part_for(
             on_board=symbol.on_board and here.on_board,
             place=Place(
                 here.name,
-                here.file.name,
+                here.shown,
                 symbol.at[0] / UNITS_PER_MM,
                 symbol.at[1] / UNITS_PER_MM,
+                symbol.uuid,
             ),
         )
     return state.parts[key]

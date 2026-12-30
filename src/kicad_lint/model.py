@@ -12,8 +12,11 @@ class Place:
 
     sheet: str
     file: str
+    """Path of the sheet file, seen from the folder of the root schematic."""
     x: float
     y: float
+    uuid: str = ""
+    """Id of the symbol inside the file."""
 
 
 @dataclass(eq=False, slots=True)
@@ -94,6 +97,7 @@ class Sheet:
 
     path: str
     file: str
+    """Path of the file, seen from the folder of the root schematic."""
 
 
 @dataclass(eq=False)
