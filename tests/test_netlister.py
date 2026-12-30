@@ -1,6 +1,7 @@
 """Connection rules. Every expected result below was produced by kicad-cli 10.0.7."""
 
 import json
+import re
 
 import pytest
 
@@ -209,6 +210,36 @@ def test_old_power_symbols_use_the_pin_name(tmp_path):
     new = connections(write(tmp_path / "new.kicad_sch", *items, version=20231120))
     assert old == {"VCC": "R1.1 R2.1"}
     assert new == {"+5V": "R1.1", "/VCC": "R2.1"}
+
+
+def test_a_power_symbol_without_a_name_connects_nothing(tmp_path):
+    path = write(
+        tmp_path / "a.kicad_sch",
+        symbol("power:VCC", "#PWR1", 50, 50, value="~"),
+        resistor("R1", 50, 50),
+        symbol("power:VCC", "#PWR2", 80, 50, value="~"),
+        resistor("R2", 80, 50),
+    )
+    assert connections(path) == {}
+
+
+def test_kicad_6_keeps_values_in_the_root_file(tmp_path):
+    drawn = resistor("R?", 50, 50, value="1k").replace("(instances", "(ignored")
+    uuid = re.search(r'\(uuid "([^"]+)"\)', drawn)[1]
+    row = '(path "/{1}/{2}" (reference "R{0}") (unit 1) (value "{0}k7") (footprint "Lib:R{0}"))'
+    path = write(
+        tmp_path / "a.kicad_sch",
+        sheet("One", "b.kicad_sch", {}, "s1"),
+        sheet("Two", "b.kicad_sch", {}, "s2"),
+        f"(symbol_instances {row.format(3, 's1', uuid)} {row.format(4, 's2', uuid)})",
+        version=20211123,
+    )
+    write(tmp_path / "b.kicad_sch", drawn, version=20211123)
+    parts = load_schematic(path).parts
+    assert [(p.ref, p.value, p.footprint) for p in parts] == [
+        ("R3", "3k7", "Lib:R3"),
+        ("R4", "4k7", "Lib:R4"),
+    ]
 
 
 def test_no_connect_pins_and_flags(tmp_path):

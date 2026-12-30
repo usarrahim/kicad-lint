@@ -7,6 +7,7 @@ positions can be compared exactly.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from .sexpr import Node, SExprError, child, children, flag, parse, text_of
 
@@ -47,6 +48,13 @@ class LibSymbol:
             if pin_unit in (0, unit) and pin_style in (0, style):
                 found.extend(pins)
         return found
+
+
+class SymbolInstance(NamedTuple):
+    ref: str
+    unit: int
+    value: str
+    footprint: str
 
 
 @dataclass(slots=True)
@@ -119,8 +127,8 @@ class SheetFile:
     sheets: list[SubSheet] = field(default_factory=list)
     library: dict[str, LibSymbol] = field(default_factory=dict)
     bus_aliases: dict[str, list[str]] = field(default_factory=dict)
-    symbol_instances: dict[str, tuple[str, int]] = field(default_factory=dict)
-    """KiCad 6 keeps all references in the root file: path to (reference, unit)."""
+    symbol_instances: dict[str, SymbolInstance] = field(default_factory=dict)
+    """KiCad 6 keeps these in the root file, by the path of the symbol."""
 
 
 def _number(text: object) -> int:
@@ -289,8 +297,10 @@ def read_sheet(text: str, name: str = "schematic") -> SheetFile:
             sheet.bus_aliases[str(node[1])] = [str(m) for m in members[1:]]
         elif tag == "symbol_instances":
             for path in children(node, "path"):
-                sheet.symbol_instances[str(path[1])] = (
+                sheet.symbol_instances[str(path[1])] = SymbolInstance(
                     text_of(path, "reference"),
                     int(text_of(path, "unit", "1") or 1),
+                    text_of(path, "value"),
+                    text_of(path, "footprint"),
                 )
     return sheet

@@ -404,18 +404,13 @@ def _connect_symbol(
     shared: set[str],
 ) -> list[Point]:
     """Add the pins of one symbol. Returns their positions."""
-    ref, unit = symbol.fields.get("Reference", ""), symbol.unit
-    if here.path in symbol.instances:
-        found, unit = symbol.instances[here.path]
-        ref = found or ref
-    elif state.root.symbol_instances:
-        path = f"{here.old_path}/{symbol.uuid}"
-        found, unit = state.root.symbol_instances.get(path, (ref, unit))
-        ref = found or ref
+    ref, unit, fields = _on_sheet(here, symbol, state.root)
     virtual = bool(library.power) or ref.startswith("#")
     old_power_names = state.root.version < _POWER_NAMED_BY_VALUE
-    value = say(symbol.fields.get("Value", ""))
-    part = None if virtual else _part_for(here, symbol, library, state, ref, unit, value)
+    value = say(fields.get("Value", ""))
+    part = None
+    if not virtual:
+        part = _part_for(here, symbol, library, state, ref, unit, value, fields)
 
     letter = ref + _unit_letter(unit) if library.unit_count > 1 else ref
 
@@ -445,10 +440,25 @@ def _connect_symbol(
     return positions
 
 
+def _on_sheet(here: _Instance, symbol: Symbol, root: SheetFile) -> tuple[str, int, dict[str, str]]:
+    """Reference, unit and fields of a symbol. They can differ between copies of a sheet."""
+    ref, fields = symbol.fields.get("Reference", ""), symbol.fields
+    if here.path in symbol.instances:
+        found, unit = symbol.instances[here.path]
+        return found or ref, unit, fields
+    old = root.symbol_instances.get(f"{here.old_path}/{symbol.uuid}")
+    if old is None:
+        return ref, symbol.unit, fields
+    known = {"Value": old.value, "Footprint": old.footprint}
+    return old.ref or ref, old.unit, fields | {name: text for name, text in known.items() if text}
+
+
 def _name_power(
     here: _Instance, library: LibSymbol, state: _State, node: int, name: str, shared: set[str]
 ) -> None:
     name = unescape(name)
+    if name in ("", "~"):
+        return  # KiCad does not connect power symbols that have no name
     if library.power == "local":
         state.groups.join(node, state.named(here.path, name))
         state.drivers.append(_Driver(node, _LOCAL_POWER, here.name + name, name))
@@ -490,13 +500,13 @@ def _part_for(
     ref: str,
     unit: int,
     value: str,
+    fields: dict[str, str],
 ) -> Part:
     key = (ref, "" if ref and not ref.endswith("?") else symbol.uuid + here.path)
     if key in state.parts and (key, unit) in state.units:
         key = (ref, symbol.uuid + here.path)  # the same reference twice: keep them apart
     state.units.add((key, unit))
     if key not in state.parts:
-        fields = symbol.fields
         state.parts[key] = Part(
             ref=ref,
             value=value,
