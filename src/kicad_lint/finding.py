@@ -1,0 +1,78 @@
+"""What a rule reports."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from enum import StrEnum
+
+from .model import Net, Part, Pin, Place
+
+
+class Severity(StrEnum):
+    ERROR = "error"
+    """The circuit will not work as drawn, or a part may be damaged."""
+    WARNING = "warning"
+    """Often a mistake. There can be a good reason for it, so look at it."""
+    INFO = "info"
+    """Unusual or incomplete, but it can be fine."""
+
+    @property
+    def rank(self) -> int:
+        """0 for errors, 2 for infos."""
+        return (Severity.ERROR, Severity.WARNING, Severity.INFO).index(self)
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    """One possible mistake."""
+
+    rule: str
+    severity: Severity
+    message: str
+    fix: str = ""
+    parts: tuple[str, ...] = ()
+    nets: tuple[str, ...] = ()
+    place: Place | None = None
+
+    @property
+    def fingerprint(self) -> str:
+        """Stays the same when the drawing is rearranged. Used by the baseline."""
+        text = "|".join((self.rule, *sorted(self.parts), "", *sorted(self.nets)))
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+@dataclass(frozen=True, slots=True)
+class Problem:
+    """A finding as a rule states it. ``at`` lists what it is about, the main thing first."""
+
+    message: str
+    at: tuple[Pin | Part | Net, ...]
+    fix: str = ""
+    severity: Severity | None = None
+
+    def finding(self, rule: str, severity: Severity) -> Finding:
+        parts: dict[str, None] = {}
+        nets: dict[str, None] = {}
+        place = None
+        for item in self.at:
+            if isinstance(item, Net):
+                nets[item.title] = None
+                spot = next((pin.place for pin in item.pins if pin.place), None)
+            elif isinstance(item, Pin):
+                parts[item.part.ref] = None
+                nets[item.net.title] = None
+                spot = item.place or item.part.place
+            else:
+                parts[item.ref] = None
+                spot = item.place
+            place = place or spot
+        return Finding(
+            rule,
+            self.severity or severity,
+            self.message,
+            self.fix,
+            tuple(parts),
+            tuple(nets),
+            place,
+        )

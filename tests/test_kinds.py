@@ -1,0 +1,89 @@
+import pytest
+
+from circuits import design
+from kicad_lint.kinds import Kind, kind_of
+from kicad_lint.model import Design, Net, Part, Pin
+
+
+def made(ref: str, symbol: str, value: str = "", pins: str = "1 2", **more: str) -> Part:
+    part = Part(ref, value or symbol.rpartition(":")[2], symbol, **more)
+    for number, text in enumerate(pins.split(), 1):
+        name, _, kind = text.partition(":")
+        net = Net(f"net {number}")
+        part.pins.append(Pin(part, str(number), name, kind or "passive", net))
+    return part
+
+
+@pytest.mark.parametrize(
+    ("ref", "symbol", "value", "kind"),
+    [
+        ("R1", "Device:R", "10k", Kind.RESISTOR),
+        ("R1", "mylib:0603WAF1002T5E", "10k", Kind.RESISTOR),
+        ("C1", "Device:C_Polarized", "10uF", Kind.CAPACITOR),
+        ("L1", "Device:L", "10uH", Kind.INDUCTOR),
+        ("L1", "Device:L", "600R@100MHz", Kind.FERRITE),
+        ("FB1", "mylib:BLM18PG", "BLM18PG", Kind.FERRITE),
+        ("D1", "Device:LED", "red", Kind.LED),
+        ("D1", "Device:D_Schottky", "SS34", Kind.DIODE),
+        ("D1", "Device:D_Zener", "3V3", Kind.ZENER),
+        ("D1", "Diode:SMAJ12A", "SMAJ12A", Kind.TVS),
+        ("Q1", "Transistor_FET:BSS138", "BSS138", Kind.TRANSISTOR),
+        ("J1", "Connector_Generic:Conn_01x02", "PWR", Kind.CONNECTOR),
+        ("TP1", "Connector:TestPoint", "TP", Kind.TEST_POINT),
+        ("SW1", "Switch:SW_Push", "RESET", Kind.SWITCH),
+        ("Y1", "Device:Crystal", "8MHz", Kind.CRYSTAL),
+        ("H1", "Mechanical:MountingHole", "M3", Kind.MECHANICAL),
+        ("NT1", "Device:NetTie_2", "tie", Kind.NET_TIE),
+        ("K1", "Relay:G5V-1", "G5V-1", Kind.RELAY),
+        ("F1", "Device:Polyfuse", "500mA", Kind.FUSE),
+    ],
+)
+def test_two_pin_parts(ref: str, symbol: str, value: str, kind: Kind) -> None:
+    assert kind_of(made(ref, symbol, value)) is kind
+
+
+CHIP = "VDD:power_in GND:power_in SDA:bidirectional SCL:input ALERT:output"
+
+
+@pytest.mark.parametrize(
+    ("ref", "symbol", "pins", "kind"),
+    [
+        ("U1", "Sensor:SHT31", CHIP, Kind.CHIP),
+        ("U1", "Interface_USB:USB2514B_Bi", CHIP, Kind.CHIP),
+        ("D1", "LED:WS2812B", "VDD:power_in GND:power_in DIN:input DOUT:output", Kind.CHIP),
+        ("A1", "MCU_Module:Arduino_Nano", CHIP, Kind.MODULE),
+        ("U1", "RF_Module:ESP32-WROOM-32", CHIP, Kind.CHIP),
+        ("U1", "lib:ESP32-DevKitC", CHIP, Kind.MODULE),
+        ("X1", "Oscillator:SG-8002CA", CHIP, Kind.CHIP),
+        ("J1", "Connector:USB_C_Receptacle", "VBUS GND CC1 CC2", Kind.CONNECTOR),
+        ("U1", "Isolator:PC817", "1 2 3 4", Kind.OPTOCOUPLER),
+        ("U1", "Isolator:ISO1540", CHIP, Kind.CHIP),
+        ("U1", "Power_Protection:USBLC6-2SC6", "1 2 3 4 5 6", Kind.PROTECTION),
+    ],
+)
+def test_parts_with_more_pins(ref: str, symbol: str, pins: str, kind: Kind) -> None:
+    assert kind_of(made(ref, symbol, pins=pins)) is kind
+
+
+def test_uses_the_description_of_unknown_symbols() -> None:
+    part = made("D5", "lib:XYZ123", pins="1 2 3 4", description="ESD protection diode array")
+    assert kind_of(part) is Kind.PROTECTION
+
+
+def test_a_board_on_pin_headers_is_a_module() -> None:
+    part = made("U3", "lib:MY_THING", pins=CHIP, footprint="Module:Breakout_2x8")
+    assert kind_of(part) is Kind.MODULE
+
+
+def test_helper_builds_the_expected_kinds() -> None:
+    text = "R1 1k A B\nC1 1uF A B\nLED1 red A B\nNT1 tie A B\nSW1 on A B\nU1 X VDD=A GND=B"
+    parts = design(text).parts
+    assert isinstance(design(text), Design)
+    assert [kind_of(part) for part in parts] == [
+        Kind.RESISTOR,
+        Kind.CAPACITOR,
+        Kind.LED,
+        Kind.NET_TIE,
+        Kind.SWITCH,
+        Kind.CHIP,
+    ]
