@@ -1,0 +1,7 @@
+- id: kicad-lint
+  name: kicad-lint
+  description: Finds mistakes in KiCad schematics that the electrical rules check of KiCad cannot see
+  entry: kicad-lint
+  language: python
+  files: \.kicad_(sch|pro)$
+  pass_filenames: false

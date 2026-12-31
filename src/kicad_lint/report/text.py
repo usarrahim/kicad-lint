@@ -34,19 +34,20 @@ def _lines(finding: Finding, color: bool, width: int) -> Iterator[str]:
     word = WORDS[finding.severity]
     indent = " " * (len(word) + 4)
     text = f"{finding.message} [{finding.rule}]"
-    body = textwrap.wrap(text, width - len(indent), break_long_words=False) or [""]
+    body = _wrap(text, width - len(indent)) or [""]
     yield f"  {_paint(word, _COLORS[finding.severity], color)}: {body[0]}"
     yield from (indent + line for line in body[1:])
     notes = [("Fix", finding.fix), ("Source", finding.evidence), ("Where", _where(finding))]
     for title, note in notes:
         if note:
-            yield from textwrap.wrap(
-                f"{title}: {note}",
-                width,
-                initial_indent=indent,
-                subsequent_indent=indent + "  ",
-                break_long_words=False,
+            lines = _wrap(f"{title}: {note}", width - len(indent) - 2)
+            yield from (
+                indent + ("  " if number else "") + line for number, line in enumerate(lines)
             )
+
+
+def _wrap(text: str, width: int) -> list[str]:
+    return textwrap.wrap(text, width, break_long_words=False, break_on_hyphens=False)
 
 
 def _where(finding: Finding) -> str:

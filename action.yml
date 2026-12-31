@@ -1,0 +1,68 @@
+name: kicad-lint
+description: Finds mistakes in KiCad schematics that the electrical rules check of KiCad cannot see
+author: Abdurrahim Yılmaz
+
+branding:
+  icon: cpu
+  color: green
+
+inputs:
+  path:
+    description: Schematic, project or folder to check
+    default: .
+  fail-on:
+    description: Lowest level that lets the job fail - error, warning, info or never
+    default: ""
+  show:
+    description: Lowest level to list - error, warning or info
+    default: ""
+  args:
+    description: More options for the command line, for example "--ignore usb-c-cc"
+    default: ""
+  report:
+    description: Name of the artifact with the HTML report. Empty for no artifact
+    default: kicad-lint-report
+
+outputs:
+  sarif:
+    description: Path of the report for github/codeql-action/upload-sarif
+    value: ${{ steps.check.outputs.sarif }}
+
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}/src
+        PYTHONDONTWRITEBYTECODE: "1"
+        CHECK_PATH: ${{ inputs.path }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        SHOW: ${{ inputs.show }}
+        ARGS: ${{ inputs.args }}
+      run: |
+        python=$(command -v python3 || command -v python)
+        if ! "$python" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+          echo "::error::kicad-lint needs Python 3.11. Add actions/setup-python before this step."
+          exit 2
+        fi
+        out="$RUNNER_TEMP/kicad-lint"
+        mkdir -p "$out"
+        read -ra options <<< "$ARGS"
+        [ -z "$FAIL_ON" ] || options+=(--fail-on "$FAIL_ON")
+        [ -z "$SHOW" ] || options+=(--show "$SHOW")
+        code=0
+        "$python" -P -m kicad_lint "$CHECK_PATH" -f github -o "$out/report.html" \
+          -o "$out/report.sarif" -o "$out/report.md" "${options[@]}" || code=$?
+        if [ -f "$out/report.md" ]; then
+          cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "sarif=$out/report.sarif" >> "$GITHUB_OUTPUT"
+          echo "report=$out/report.html" >> "$GITHUB_OUTPUT"
+        fi
+        exit $code
+
+    - if: always() && inputs.report != '' && steps.check.outputs.report != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.report }}
+        path: ${{ steps.check.outputs.report }}

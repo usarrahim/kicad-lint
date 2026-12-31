@@ -1,0 +1,15 @@
+{
+  "board": {},
+  "meta": {
+    "filename": "plant-watering.kicad_pro",
+    "version": 3
+  },
+  "schematic": {},
+  "sheets": [
+    [
+      "7cfff5c6-5595-5d93-a076-f305bbdb63ba",
+      "Root"
+    ]
+  ],
+  "text_variables": {}
+}
