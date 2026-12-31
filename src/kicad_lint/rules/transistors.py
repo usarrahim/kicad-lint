@@ -30,7 +30,16 @@ _CATHODE_FIRST = re.compile(r"(?:Diodes?_(?:SMD|THT)|LEDs?(?:_(?:SMD|THT))?):.+"
 
 @rule("wrong-pinout", "Symbol whose pin numbers do not fit the package", ERROR)
 def wrong_pinout(circuit: Circuit) -> Iterator[Problem]:
-    """The board will be made with two pins of the part swapped."""
+    """The pin numbers in the symbol of a transistor or diode do not fit its package.
+
+    The layout goes by the numbers, so two pins of the part end up swapped on the board although
+    the schematic looks right. For this reason the library of KiCad has more than one symbol for
+    the same transistor, such as `Q_NMOS_GSD` and `Q_NMOS_GDS`.
+
+    The rule knows the usual order in small packages such as SOT-23 and in power packages such as
+    TO-220. For TO-92 it takes the order from the datasheet. It says nothing if the wires are
+    swapped as well, because the board comes out right then.
+    """
     groups: dict[tuple[str, ...], list[tuple[Part, tuple[Pin, ...]]]] = defaultdict(list)
     for part in circuit.of_kind(Kind.TRANSISTOR):
         found = transistors.roles(part)
@@ -100,7 +109,13 @@ def _is_turned(circuit: Circuit, part: Part, found: dict[str, Pin]) -> bool:
 
 @rule("reversed-transistor", "Transistor the wrong way round", ERROR)
 def reversed_transistor(circuit: Circuit) -> Iterator[Problem]:
-    """Drain and source, or collector and emitter, are swapped."""
+    """Drain and source, or collector and emitter, are swapped.
+
+    Every power MOSFET has a diode between drain and source. In a transistor that is turned round
+    this diode conducts all the time, so the load never turns off. A bipolar transistor hardly
+    amplifies in this direction. The rule leaves out transistors back to back and boards with a
+    negative supply.
+    """
     if any(circuit.is_negative(net) for net in circuit.design.nets):
         return  # below ground this is the right way round
     groups: dict[tuple[str, int], list[tuple[Pin, Pin]]] = defaultdict(list)
@@ -150,7 +165,15 @@ def reversed_transistor(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("polarity-protection", "Protection against reversed polarity the wrong way round", ERROR)
 def polarity_protection(circuit: Circuit) -> Iterator[Problem]:
-    """A P-channel MOSFET behind the input has its source at the input instead of its drain."""
+    """A P-channel MOSFET at the input that should block a reversed supply is the wrong way round.
+
+    Its drain belongs to the input. The diode inside the transistor then blocks a reversed
+    voltage. With the source at the input, the diode lets it through to the chips. The board works
+    all the same as long as the polarity is right, so a test does not show the mistake.
+
+    Read more: Reverse Current/Battery Protection Circuits, Texas Instruments,
+    https://www.ti.com/lit/pdf/slva139
+    """
 
     def passes(element: Element) -> bool:
         shunt = element.kind is Kind.RESISTOR and (element.value or 1000) <= 1
@@ -226,7 +249,10 @@ _NAMES = {
 
 @rule("wrong-transistor", "Transistor type and symbol disagree", ERROR)
 def wrong_transistor(circuit: Circuit) -> Iterator[Problem]:
-    """The value names an N type and the symbol is a P type, or the other way round."""
+    """The value names an N type and the symbol is a P type, or the other way round.
+
+    An example is the value AO3400A at the symbol of a P-channel MOSFET. One of the two is wrong.
+    """
     for part in circuit.of_kind(Kind.TRANSISTOR):
         known, drawn = transistors.by_name(part), transistors.symbol_side(part)
         found = transistors.roles(part)
@@ -260,7 +286,13 @@ def _gate_drivers(circuit: Circuit, gate: Pin) -> Iterator[tuple[Pin, float]]:
 
 @rule("gate-drive", "Gate voltage too low for the MOSFET", WARNING)
 def gate_drive(circuit: Circuit) -> Iterator[Problem]:
-    """The voltage at the gate is not enough to switch the transistor on."""
+    """The voltage at the gate is not enough to switch a MOSFET on.
+
+    The rule compares it with the highest threshold voltage in the datasheet. It is an info if the
+    gate gets less than the lowest voltage for which the datasheet gives an on-resistance: the
+    transistor conducts then, but nobody says how well. Many older power MOSFETs such as the
+    IRF540N want 10 V.
+    """
     groups: dict[tuple[str, float, str], list[Pin]] = defaultdict(list)
     for part in circuit.of_kind(Kind.TRANSISTOR):
         known, found = transistors.data(part), transistors.roles(part)

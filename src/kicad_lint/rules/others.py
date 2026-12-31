@@ -54,7 +54,13 @@ def _is_unpowered(circuit: Circuit, way: str, pins: list[Pin]) -> bool:
 
 @rule("unusual-pin", "Pin connected differently from other boards", INFO)
 def unusual_pin(circuit: Circuit) -> Iterator[Problem]:
-    """Nearly everybody connects this pin of the chip in another way."""
+    """Nearly everybody else connects this pin of the chip in another way.
+
+    The rule compares the board with open-source boards that use the same chip. It speaks up if at
+    least nine authors have used the pin and at least 93 % of them did the same. This is a reason
+    to look into the datasheet and no proof of a mistake. A supply pin that is open or on ground
+    is a warning, everything else is an info.
+    """
     for part in circuit.of_kind(Kind.CHIP, Kind.PROTECTION):
         name = habits.family(part)
         known = habits.table().get(name or "")

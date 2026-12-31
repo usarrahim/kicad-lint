@@ -28,6 +28,9 @@ def usb_c_cc(circuit: Circuit) -> Iterator[Problem]:
     A charger or a computer with a USB-C port switches the 5 V on only after it has seen these
     resistors. Without them the board works with an A-to-C cable and stays dead with a C-to-C
     cable. One resistor for both CC pins fails with cables that carry a marker chip.
+
+    The rule leaves out sockets with a chip or a jumper at the CC pins, plugs, and sockets that
+    only link two halves of a keyboard.
     """
     for part in circuit.of_kind(Kind.CONNECTOR):
         cc1 = next((pin for pin in part.pins if _CC1.fullmatch(clean(pin.name))), None)
@@ -114,7 +117,12 @@ _NEEDS_LOAD = re.compile(
 
 @rule("crystal-capacitors", "Crystal without load capacitors", WARNING)
 def crystal_capacitors(circuit: Circuit) -> Iterator[Problem]:
-    """The crystal of most controllers needs a small capacitor to ground at each pin."""
+    """The crystal of a controller has no capacitor to ground at one pin or at both.
+
+    A crystal is made for a certain load capacitance. Without it the clock runs a little too fast
+    or does not start. The rule looks only at chips that are known to need the capacitors, because
+    many others have them inside. Capacitors that are marked as not fitted count too.
+    """
     for e in circuit.elements:
         if e.kind is not Kind.CRYSTAL or e.shorted or len({p.number for p in e.part.pins}) == 3:
             continue
@@ -204,7 +212,15 @@ def _resistor_pulls(circuit: Circuit, net: Net) -> list[tuple[Net, float | None]
 
 @rule("esp32-enable", "ESP32 without a pull-up on EN", ERROR)
 def esp32_enable(circuit: Circuit) -> Iterator[Problem]:
-    """The EN pin of an ESP32 must not float. It has no pull-up inside."""
+    """The EN pin of an ESP32 is open or has no pull-up.
+
+    The datasheets say that this pin must not float, and it has no pull-up inside. The usual
+    circuit is 10 kΩ to 3.3 V and 1 µF to ground, so that the chip starts after its supply is
+    stable.
+
+    Source: ESP32 Series Datasheet, page 14, and ESP32-WROOM-32E Datasheet, pages 11 and 39,
+    Espressif
+    """
     for part, _, _ in _esp32(circuit):
         for pin in part.pins:
             if clean(pin.name) not in ("EN", "CHIP_PU", "CHIP_EN", "EN/CHIP_PU"):
@@ -259,7 +275,22 @@ _STRAPS = {
 
 @rule("esp32-strapping", "ESP32 boot pin held at the wrong level", ERROR)
 def esp32_strapping(circuit: Circuit) -> Iterator[Problem]:
-    """An ESP32 reads a few pins at reset to choose how it starts."""
+    """A resistor or a wire holds a boot pin of an ESP32 at the wrong level.
+
+    The chip reads a few pins at reset to find out how to start:
+
+    - ESP32: GPIO0 low waits for a download. GPIO12 high sets the flash to 1.8 V. GPIO2 high
+      blocks the download over the serial port.
+    - ESP32-S2 and S3: GPIO0 low waits for a download. GPIO45 high sets the flash to 1.8 V. GPIO46
+      high blocks the download over the serial port.
+    - ESP32-C3 and C6: GPIO9 low waits for a download. GPIO8 low blocks the download over the
+      serial port.
+
+    A button at one of these pins is fine, because it is open at reset.
+
+    Source: ESP32 Series Datasheet, pages 22 to 24, and the chapter "Boot Configurations" in the
+    datasheets of the other types, Espressif
+    """
     for part, family, pins in _esp32(circuit):
         for number, (bad, effect, severity) in _STRAPS.get(family, {}).items():
             pin = pins.get(number)
@@ -283,7 +314,14 @@ def esp32_strapping(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("esp32-input-only", "ESP32 input-only pin used as an output", ERROR)
 def esp32_input_only(circuit: Circuit) -> Iterator[Problem]:
-    """GPIO34 to GPIO39 of the ESP32 have no output driver and no pull-up resistor."""
+    """GPIO34 to GPIO39 of the first ESP32 cannot be outputs, and they have no pull-up resistors
+    inside.
+
+    The rule finds LEDs, transistors and inputs of other chips at these pins, and switches without
+    a pull-up resistor. The newer types such as the ESP32-S3 do not have this limit.
+
+    Source: ESP32 Series Datasheet, page 17, Espressif
+    """
     for _, family, pins in _esp32(circuit):
         if family:
             continue
@@ -331,7 +369,13 @@ _FLASH = re.compile(r"(?:SD[0-3]|CLK|CMD|SHD|SWP|SCS|SCK|SDO|SDI)(?:/.*)?")
 
 @rule("esp32-flash-pins", "ESP32 pin that belongs to the flash memory", ERROR)
 def esp32_flash_pins(circuit: Circuit) -> Iterator[Problem]:
-    """Some pins of ESP32 modules are already connected to the memory inside the module."""
+    """A pin of an ESP32 module is used although the memory inside the module needs it.
+
+    These are GPIO6 to GPIO11 in the ESP32-WROOM modules. In ESP32-S3 modules with octal PSRAM,
+    such as the N16R8, they are GPIO35 to GPIO37.
+
+    Source: ESP32-WROOM-32E Datasheet, page 12, and ESP32-S3-WROOM-1 Datasheet, page 12, Espressif
+    """
     for part, family, pins in _esp32(circuit):
         name = f"{part.symbol_name} {part.value}".upper()
         if family == "" and "WROOM" in name:
@@ -364,7 +408,14 @@ def esp32_flash_pins(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("stm32-vcap", "STM32 without a capacitor on VCAP", ERROR)
 def stm32_vcap(circuit: Circuit) -> Iterator[Problem]:
-    """The core regulator of larger STM32 chips needs a capacitor at each VCAP pin."""
+    """A VCAP pin of an STM32 has no capacitor to ground.
+
+    VCAP is the output of the regulator for the core, which needs the capacitor to be stable.
+    Larger types such as the STM32F4 and STM32H7 have this pin. The STM32F411 wants 2.2 µF at each
+    of two pins, or 4.7 µF if the package has only one.
+
+    Source: STM32F411xC/xE datasheet, page 66, STMicroelectronics
+    """
     for part in circuit.of_kind(Kind.CHIP):
         if not re.search(r"STM32|GD32|AT32", part.symbol_name + part.value, re.IGNORECASE):
             continue
@@ -384,7 +435,12 @@ def stm32_vcap(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("stm32-boot0", "STM32 with BOOT0 open or high", WARNING)
 def stm32_boot0(circuit: Circuit) -> Iterator[Problem]:
-    """An STM32 starts your program only if BOOT0 is low at reset."""
+    """BOOT0 of an STM32 is open or always high.
+
+    The chip reads this pin at reset. If it is low, your program starts, and if it is high, the
+    boot loader does. An open pin can be read as either. Connect it to ground through 10 kΩ, and
+    add a button to 3.3 V if you want to use the boot loader.
+    """
     for part in circuit.of_kind(Kind.CHIP):
         if not re.search(r"STM32|GD32|AT32", part.symbol_name + part.value, re.IGNORECASE):
             continue
@@ -413,7 +469,13 @@ def stm32_boot0(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("stm32f103-usb", "STM32F103 without the USB pull-up", ERROR)
 def stm32f103_usb(circuit: Circuit) -> Iterator[Problem]:
-    """The STM32F103 needs a 1.5 kΩ resistor from D+ to 3.3 V, or no computer will notice it."""
+    """The USB socket of an STM32F103 has no 1.5 kΩ resistor from D+ to 3.3 V.
+
+    This resistor tells the computer that a device is there. Many newer STM32 types have it
+    inside, but this one does not. The same goes for the GD32F103 and the APM32F103.
+
+    Source: STM32F103x8/xB datasheet, page 73, STMicroelectronics
+    """
     for part in circuit.of_kind(Kind.CHIP):
         if not re.search(r"STM32F103|GD32F103|APM32F103", part.symbol_name + part.value, re.I):
             continue
@@ -442,7 +504,12 @@ def stm32f103_usb(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("rp2040-pins", "RP2040 pin with a missing connection", WARNING)
 def rp2040_pins(circuit: Circuit) -> Iterator[Problem]:
-    """TESTEN belongs on ground, and the USB pins need 27 Ω in series."""
+    """TESTEN of an RP2040 belongs on ground, and each USB line needs 27 Ω in series.
+
+    Many boards work without the two resistors, so that part is an info.
+
+    Source: RP2040 Datasheet, pages 13 and 14, Raspberry Pi
+    """
     for part in circuit.of_kind(Kind.CHIP):
         if not re.search(r"RP2040", part.symbol_name + part.value) or len(part.pins) < 50:
             continue

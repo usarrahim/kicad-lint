@@ -230,9 +230,9 @@ def _explanation(name: str) -> str:
     rule = RULES[name]
     return (
         f"{rule.id} ({rule.severity.value}): {rule.title}\n\n{rule.text}\n\n"
-        f"To switch it off for one part, give the symbol a field called kicad-lint with the"
-        f' text "ignore {rule.id}".\nTo switch it off for the project, write'
-        f' ignore = ["{rule.id}"] into kicad-lint.toml.\n'
+        "To switch it off for one part, give the symbol a field called kicad-lint with the text\n"
+        f"    ignore {rule.id}\nTo switch it off for the project, write into kicad-lint.toml\n"
+        f'    ignore = ["{rule.id}"]\n'
     )
 
 

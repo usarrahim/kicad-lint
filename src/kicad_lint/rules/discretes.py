@@ -42,7 +42,13 @@ def _carries(circuit: Circuit, element: Element) -> bool:
 
 @rule("led-resistor", "LED without a series resistor", ERROR)
 def led_resistor(circuit: Circuit) -> Iterator[Problem]:
-    """Nothing limits the current through an LED."""
+    """Nothing limits the current through an LED.
+
+    The rule follows the current from the LED to both sides, through diodes, switches and coils.
+    Between a supply and ground it is an error. It is a warning if a controller or a transistor
+    switches the LED: a controller pin limits the current a little, but often above what it is
+    made for. LED drivers and chips that the rule does not know are left out.
+    """
     told: set[int] = set()
     for led in circuit.elements:
         if led.kind is not Kind.LED or led.shorted or id(led.part) in told:
@@ -100,7 +106,15 @@ def _source(circuit: Circuit, start: Net, led: Element) -> tuple[str, Net] | Non
 
 @rule("reversed-polarity", "Part connected the wrong way round", ERROR)
 def reversed_polarity(circuit: Circuit) -> Iterator[Problem]:
-    """A polarised capacitor, a diode or an LED is turned round."""
+    """A polarised capacitor, a diode or an LED is turned round.
+
+    A reversed electrolytic capacitor can burst, a reversed protection diode shorts the supply,
+    and a reversed LED stays dark. The rule reports an LED with its anode on ground or its cathode
+    on a supply, if nothing at the other end can go beyond that.
+
+    Diodes for both directions, such as the SMAJ12CA, are left out. If the type of a protection
+    diode is unknown, it is a warning.
+    """
     dark: dict[tuple[str, int], dict[int, tuple[Element, Pin]]] = defaultdict(dict)
     for e in circuit.elements:
         if e.shorted:
@@ -339,7 +353,12 @@ _BRIDGE_VALUES = re.compile(r"^(?:0R?|0 ?(?:OHM|Ω)|R0|DNP|NC|NM|NF|N/A)", re.IG
 
 @rule("shorted-part", "Part with both pins on one net", WARNING)
 def shorted_part(circuit: Circuit) -> Iterator[Problem]:
-    """Both ends of a resistor, capacitor, coil or diode are on the same net."""
+    """Both pins of a resistor, capacitor, coil, diode or LED are on the same net, so the part
+    does nothing.
+
+    Mostly a wire runs through the symbol, or both ends have the same label. Resistors of 0 Ω are
+    left out.
+    """
     kinds = (Kind.RESISTOR, Kind.CAPACITOR, Kind.INDUCTOR, Kind.DIODE, Kind.LED, Kind.CRYSTAL)
     found: dict[int, list[str]] = {}
     where: dict[int, tuple[Net, Element]] = {}
@@ -371,7 +390,12 @@ _RESISTOR_INSIDE = re.compile(
 
 @rule("base-resistor", "Transistor base driven without a resistor", WARNING)
 def base_resistor(circuit: Circuit) -> Iterator[Problem]:
-    """A logic output drives the base of a transistor directly."""
+    """A logic output drives the base of a bipolar transistor directly.
+
+    Between base and emitter the transistor is a diode, so the output has to deliver all the
+    current it can. A resistor of about 1 kΩ limits it. Transistors with resistors inside, such as
+    the DTC and MUN types, are left out.
+    """
     for part in circuit.of_kind(Kind.TRANSISTOR):
         base, emitter = _pin(part, "B", "BASE"), _pin(part, "E", "EMITTER")
         if base is None or emitter is None or len(part.pins) > 4:
@@ -402,7 +426,13 @@ def _text(part: Part) -> str:
 
 @rule("flyback-diode", "Coil switched without a flyback diode", WARNING)
 def flyback_diode(circuit: Circuit) -> Iterator[Problem]:
-    """A transistor switches a relay or a motor, and no diode catches the voltage spike."""
+    """A transistor switches a relay or a motor, and no diode takes over the current when it turns
+    off.
+
+    The current in a coil cannot stop at once. It drives the voltage at the transistor up until
+    something gives way, and that is often the transistor. A diode across the coil lets the
+    current fade away.
+    """
     for part in circuit.of_kind(Kind.RELAY, Kind.MOTOR):
         for pin in part.pins:
             net = pin.net
@@ -445,7 +475,11 @@ _P_CHANNEL = re.compile(
 
 @rule("high-side-gate", "P-channel switch that never turns off", WARNING)
 def high_side_gate(circuit: Circuit) -> Iterator[Problem]:
-    """A 3.3 V output drives the gate of a P-channel MOSFET whose source is on a higher voltage."""
+    """A controller drives the gate of a P-channel MOSFET whose source is on a higher voltage.
+
+    Such a transistor is off only while its gate is close to the voltage of its source. An output
+    of 3.3 V cannot lift the gate to 5 V or 12 V, so the load stays on.
+    """
     for part in circuit.of_kind(Kind.TRANSISTOR):
         if len({pin.number for pin in part.pins}) > 5:
             continue
@@ -492,7 +526,11 @@ def chip_voltage(circuit: Circuit, part: Part) -> float | None:
 
 @rule("capacitor-rating", "Capacitor rated below its rail", ERROR)
 def capacitor_rating(circuit: Circuit) -> Iterator[Problem]:
-    """The voltage written on a capacitor is lower than the voltage across it."""
+    """The voltage written on a capacitor is lower than the voltage across it.
+
+    The rating comes from the value, such as `10u/6.3V`, or from a field with "voltage" in its
+    name.
+    """
     for e in circuit.elements:
         if e.kind is not Kind.CAPACITOR or e.shorted:
             continue
@@ -517,7 +555,11 @@ _TVS = re.compile(
 
 @rule("tvs-voltage", "TVS diode that conducts all the time", ERROR)
 def tvs_voltage(circuit: Circuit) -> Iterator[Problem]:
-    """The stand-off voltage of a TVS diode is lower than the rail it protects."""
+    """A TVS diode has a stand-off voltage below the rail that it protects.
+
+    It then conducts all the time and not only during a surge. The rule reads the voltage from
+    part numbers such as SMAJ5.0A, SMBJ12A and SMF24A.
+    """
     for part in circuit.of_kind(Kind.TVS, Kind.ZENER, Kind.DIODE):
         match = _TVS.match(clean(part.value)) or _TVS.match(clean(part.symbol_name))
         if not match or len(part.pins) != 2:

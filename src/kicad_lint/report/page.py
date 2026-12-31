@@ -180,7 +180,7 @@ class _Pictures:
 
 
 def _rich(text: str) -> str:
-    """The Markdown of the rule texts: paragraphs, lists and code."""
+    """The Markdown of the rule texts: paragraphs, lists, links and code."""
     blocks = []
     for block in re.split(r"\n\s*\n", text.strip()):
         lines = block.split("\n")
@@ -195,4 +195,5 @@ def _rich(text: str) -> str:
 
 
 def _inline(text: str) -> str:
-    return re.sub(r"(`+)(.+?)\1", r"<code>\2</code>", escape(" ".join(text.split())))
+    text = re.sub(r"(`+)(.+?)\1", r"<code>\2</code>", escape(" ".join(text.split())))
+    return re.sub(r"https://[\w./-]+\w", r'<a href="\g<0>">\g<0></a>', text)

@@ -53,7 +53,12 @@ def _outside(volts: float, exact: bool, limits: PartData) -> tuple[str, Severity
 
 @rule("supply-voltage", "Supply voltage outside the limits of the part", ERROR)
 def supply_voltage(circuit: Circuit) -> Iterator[Problem]:
-    """A part gets more or less voltage than its datasheet allows."""
+    """A part gets more voltage at its supply pin than its datasheet allows, or too little.
+
+    Above the absolute maximum it is an error, and outside the recommended range a warning. The
+    voltages come from the names of the rails, and the limits from a table that gives the page of
+    the datasheet for each of them. Parts that are not in the table are not checked.
+    """
     found: dict[tuple[str, str, str, str, Severity, int], list[Pin]] = defaultdict(list)
     docs: dict[int, PartData] = {}
     for part in circuit.parts:
@@ -109,7 +114,12 @@ def _dividers(circuit: Circuit, net: Net) -> dict[int, tuple[Net, float]] | None
 
 @rule("feedback-divider", "Feedback resistors set another voltage", ERROR)
 def feedback_divider(circuit: Circuit) -> Iterator[Problem]:
-    """The two resistors at the feedback pin do not give the voltage in the name of the rail."""
+    """The two resistors at the feedback pin do not give the voltage in the name of the rail.
+
+    The rule knows the reference voltage of common converters from their datasheets and calculates
+    the output. A difference of more than 8 % is a warning and of more than 15 % an error. It also
+    finds the fixed version of a converter with a divider that belongs to the adjustable one.
+    """
     for regulator in circuit.regulators:
         part, pin = regulator.part, regulator.feedback
         data = data_for(part)
@@ -155,7 +165,12 @@ def feedback_divider(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("regulator-headroom", "Input voltage too close to the output voltage", WARNING)
 def regulator_headroom(circuit: Circuit) -> Iterator[Problem]:
-    """A linear regulator needs its input to be higher than the output by the dropout voltage."""
+    """The input of a linear regulator is too close to its output.
+
+    A linear regulator needs a part of the voltage for itself, the dropout voltage. For old types
+    such as the AMS1117 this is more than 1 V. With less, the output drops. The rule takes the
+    dropout voltage at full load, so the regulator can still be fine with a small load.
+    """
     for regulator in circuit.regulators:
         part = regulator.part
         data = data_for(part)
@@ -226,7 +241,13 @@ def _pulled_to(circuit: Circuit, net: Net) -> tuple[float, float, Net] | None:
 
 @rule("pin-voltage", "Signal pin held above its limit", WARNING)
 def pin_voltage(circuit: Circuit) -> Iterator[Problem]:
-    """A signal pin is tied or pulled up to a voltage that the chip does not take."""
+    """A signal pin is tied or pulled up to a voltage above its absolute maximum.
+
+    An example is a 3.3 V sensor on an I²C bus with pull-ups to 5 V. A direct connection is an
+    error. Through a resistor it is a warning, because the resistor limits the current, and the
+    chip often survives. The limits come from a table that gives the page of the datasheet for
+    each of them.
+    """
     for part in circuit.of_kind(Kind.CHIP, Kind.MODULE):
         data = data_for(part)
         if data is None:
@@ -290,7 +311,11 @@ def _other_chips(circuit: Circuit, pin: Pin) -> list[Pin]:
 
 @rule("logic-level", "Logic levels do not fit together", WARNING)
 def logic_level(circuit: Circuit) -> Iterator[Problem]:
-    """An output is higher than the next input takes, or too low for it to read a one."""
+    """An output goes higher than the next input takes, or not high enough for it.
+
+    The first case is a warning, for example a 5 V output at a chip for 3.3 V. The second is an
+    info, because it often works: a 3.3 V signal at a chip that runs from 5 V and asks for 3.5 V.
+    """
     for part in circuit.of_kind(Kind.CHIP, Kind.MODULE):
         yield from _too_high(circuit, part)
         yield from _too_low(circuit, part)

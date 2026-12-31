@@ -76,7 +76,16 @@ def _pulled_together(circuit: Circuit) -> set[int]:
 
 @rule("i2c-pull-up", "I²C line without a pull-up resistor", WARNING)
 def i2c_pull_up(circuit: Circuit) -> Iterator[Problem]:
-    """SDA or SCL connects two chips, but no resistor pulls it up."""
+    """SDA or SCL connects two chips, but no resistor pulls it up.
+
+    The chips on an I²C bus can only pull the lines low. A resistor to the supply has to bring
+    them back up, or the bus does not work. If a connector is on the bus, the resistors may sit on
+    another board, and the finding is only an info. Modules usually bring their own resistors, so
+    a bus with a module is left out.
+
+    How to choose the resistors: I2C Bus Pullup Resistor Calculation, Texas Instruments,
+    https://www.ti.com/lit/pdf/slva689
+    """
     missing: dict[tuple[str, ...], list[tuple[Net, list[Pin]]]] = defaultdict(list)
     pulled = _pulled_together(circuit)
     for role in (_SDA, _SCL):
@@ -143,7 +152,12 @@ def _is_small(element: Element) -> bool:
 
 @rule("swapped-lines", "Two lines of a bus are swapped or joined", ERROR)
 def swapped_lines(circuit: Circuit) -> Iterator[Problem]:
-    """SDA meets SCL, or D+ meets D-."""
+    """Two lines that belong apart are on one net: SDA and SCL, D+ and D-, CANH and CANL, or MOSI
+    and MISO.
+
+    The names of the pins decide, not the names of the nets. A chip that joins its own D+ and D-
+    is left out, because charging ports do that on purpose.
+    """
     for one, two, first, second in _PAIRS:
         both = {
             id(part)
@@ -194,7 +208,11 @@ def swapped_lines(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("swapped-label", "Net name and pin name disagree", ERROR)
 def swapped_label(circuit: Circuit) -> Iterator[Problem]:
-    """A net is called SDA, but it goes to the SCL pin of a chip, or the other way round."""
+    """A net is called SDA, but it goes to the SCL pin of a chip, or the other way round.
+
+    If all chips of the bus are swapped in the same way, the board works, and only the label is
+    wrong.
+    """
     found: dict[str, list[tuple[str, Pin]]] = defaultdict(list)
     for net in circuit.design.nets:
         named = {
@@ -235,7 +253,13 @@ _WAKE = re.compile(
 
 @rule("i2c-address", "Two equal chips with the same I²C address", ERROR)
 def i2c_address(circuit: Circuit) -> Iterator[Problem]:
-    """Two chips of the same type share a bus, and nothing makes their addresses differ."""
+    """Two chips of the same type share an I²C bus, and their address pins are connected alike.
+
+    Both then answer to the same address. Chips that the controller can wake one by one, for
+    example through XSHUT, are left out, because the program can give them different addresses.
+    Two chips without any address pin are a warning, because some types take a new address from
+    the program.
+    """
     buses: dict[tuple[str, int, int], list[Part]] = defaultdict(list)
     nets = {}
     for part in circuit.of_kind(Kind.CHIP):
@@ -304,7 +328,12 @@ def _uart_role(pin: Pin) -> str | None:
 
 @rule("swapped-uart", "Two serial outputs connected together", ERROR)
 def swapped_uart(circuit: Circuit) -> Iterator[Problem]:
-    """TXD of one chip goes to TXD of the other chip. It belongs on RXD."""
+    """The TXD pins of two chips are on one line, and no RXD pin is.
+
+    Two outputs then work against each other, and neither chip hears the other one. TXD of one
+    side belongs on RXD of the other. Transceivers for CAN or RS-485 are left out, because they
+    name the pin after the signal of the controller.
+    """
     seen: set[int] = set()
     for net in circuit.design.nets:
         if id(net) in seen or circuit.is_rail(net):
@@ -352,7 +381,12 @@ _OWN_LEVEL = re.compile(r"N?OCS?|N?OVC|NRST|MCLR|N?RESET|RST|MR")
 
 @rule("open-drain", "Open-drain output without a pull-up", WARNING)
 def open_drain(circuit: Circuit) -> Iterator[Problem]:
-    """An output that can only pull low needs a resistor to a supply."""
+    """An output that can only pull low drives an input, and nothing pulls the line up.
+
+    The input then never gets a clear high level. The type of the pin in the symbol tells whether
+    an output is open drain. Lines to a general-purpose pin of a controller are left out, because
+    the program can turn on a pull-up there.
+    """
     for part in circuit.of_kind(Kind.CHIP):
         loose: dict[int, tuple[Pin, Pin]] = {}
         for pin in part.pins:
@@ -388,7 +422,12 @@ def open_drain(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("divider-voltage", "Divider gives more than the chip can take", ERROR)
 def divider_voltage(circuit: Circuit) -> Iterator[Problem]:
-    """A voltage divider in front of an input gives more than the supply of that chip."""
+    """A voltage divider in front of a controller gives more than the supply of that chip.
+
+    Most inputs do not take more than the supply voltage. The rule needs the values of both
+    resistors and rails with a known voltage. It looks at microcontrollers and analog-to-digital
+    converters.
+    """
     for net in circuit.design.nets:
         if circuit.is_rail(net):
             continue
@@ -439,7 +478,16 @@ _AMPLIFIER_INPUT = re.compile(r"[+-]|(?:\d|[A-D])?_?IN_?(?:\d|[A-D])?_?[+-]|[+-]
 
 @rule("floating-input", "Input left open", WARNING)
 def floating_input(circuit: Circuit) -> Iterator[Problem]:
-    """An open input of a CMOS chip picks up noise. The output then switches at random."""
+    """An input of a logic chip is open. It picks up noise, and the output switches at random.
+
+    An open input can also stay between low and high. Both transistors behind it then conduct, and
+    the chip gets warm. The rule covers CMOS logic such as the 74HC and CD4000 families. An open
+    input of an op-amp is an info. TTL chips such as the 74LS family are left out, because they
+    read an open input as high.
+
+    Read more: Implications of Slow or Floating CMOS Inputs, Texas Instruments,
+    https://www.ti.com/lit/pdf/scba004
+    """
     for part in circuit.of_kind(Kind.CHIP):
         open_pins = [
             pin

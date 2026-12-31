@@ -77,7 +77,16 @@ _INNER_INPUT = re.compile(r"V?REG_?IN|P(?:VDD|VCC)\d?|VM[AB]?|VMOT|(?:CHG|DC|AC|
 
 @rule("no-supply", "Chip on a rail that nothing feeds", ERROR)
 def no_supply(circuit: Circuit) -> Iterator[Problem]:
-    """A chip takes its supply from a rail, but nothing on that rail can deliver it."""
+    """A chip takes its supply from a rail, but nothing on that rail can deliver it.
+
+    Often the rail has two names, such as `3V3` at the regulator and `+3.3V` at the chip. KiCad
+    then makes two nets of it. Another cause is a capacitor in series with the supply pin, where
+    it should sit between the pin and ground.
+
+    Everything that could bring current counts as a source: connectors, modules, outputs, diodes,
+    switches, coils and resistors up to 1 kΩ. If no chip of a schematic has a source, it is a part
+    of a larger design, and the rule says nothing.
+    """
     feeders: dict[int, list[Pin]] = {}
 
     def is_fed(net: Net, user: Part | None = None) -> bool:
@@ -150,7 +159,11 @@ def _last(title: str) -> str:
 
 @rule("shorted-rails", "Two rails drawn as one net", ERROR)
 def shorted_rails(circuit: Circuit) -> Iterator[Problem]:
-    """One net carries the names of two different rails."""
+    """One net carries the names of two rails, so the board connects them.
+
+    Mostly a wire runs through a pin or touches two power symbols. The rule compares only names
+    that cannot mean the same thing: a supply and a ground, or two different voltages.
+    """
     for net in circuit.design.nets:
         names = circuit.shorted_names(net)
         if names:
@@ -163,7 +176,12 @@ def shorted_rails(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("swapped-supply", "Supply pin on ground or ground pin on a supply", ERROR)
 def swapped_supply(circuit: Circuit) -> Iterator[Problem]:
-    """The supply pin of a chip is on ground, or its ground pin is on a supply rail."""
+    """The supply pin of a chip is on ground, or its ground pin is on a supply rail.
+
+    Most chips do not survive this. Look for a mirrored symbol, or for a wire that ends one pin
+    too high or too low. The rule goes by the names of the pins, so it also finds symbols with a
+    wrong pin name. It looks at chips, modules and ESD protection arrays.
+    """
     # A negative regulator can make a positive voltage: its output is on ground then.
     lifted = {
         id(regulator.part)
@@ -224,7 +242,13 @@ def swapped_supply(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("regulator-voltage", "Fixed regulator on a rail with another voltage", ERROR)
 def regulator_voltage(circuit: Circuit) -> Iterator[Problem]:
-    """The part number of a fixed regulator says one voltage and the rail name another."""
+    """The part number of a fixed regulator says one voltage and the name of its output rail
+    another.
+
+    An AMS1117-5.0 that feeds `+3V3` puts 5 V on every chip of that rail. It is only a warning if
+    the voltage stands in the name of the symbol and not in the value, or if the two voltages are
+    close.
+    """
     for regulator in circuit.regulators:
         if regulator.fixed is None or len(regulator.outputs) != 1:
             continue
@@ -261,7 +285,16 @@ _LED_DRIVER = re.compile(r"led.?driver", re.IGNORECASE)
 
 @rule("regulator-capacitors", "Regulator without an input or output capacitor", ERROR)
 def regulator_capacitors(circuit: Circuit) -> Iterator[Problem]:
-    """A regulator has no capacitor at its input or output."""
+    """A regulator has no capacitor at its input or output.
+
+    Many linear regulators start to oscillate without the output capacitor, and a switching
+    regulator needs both. A missing input capacitor is a warning, and so is a missing output
+    capacitor at old types such as the 7805.
+
+    A capacitor behind a coil, a switch or a few ohms counts too. The rule leaves out converters
+    with the capacitors inside, and types that are stable without any, such as the TPS732 and
+    TLV733P.
+    """
     found: dict[tuple[str, int, Severity], tuple[Net, list[Part]]] = {}
 
     def note(side: str, net: Net, severity: Severity, part: Part) -> None:
@@ -308,7 +341,16 @@ _IDEAL_SOURCE = re.compile(r"[VI](?:DC|SIN|PULSE|EXP|PWL|AM|SFFM|TRNOISE|TRRANDO
 
 @rule("missing-decoupling", "Chip without a decoupling capacitor", WARNING)
 def missing_decoupling(circuit: Circuit) -> Iterator[Problem]:
-    """No capacitor to ground on the supply net of a chip."""
+    """No capacitor to ground on the supply net of a chip.
+
+    A chip takes its current in short pulses, and the wires to the regulator are too long to
+    deliver them. Without a capacitor next to the chip its supply dips, and it can reset or send
+    wrong data.
+
+    The rule asks for one capacitor on the whole net and not for one at each pin, so it finds only
+    chips without any. Rails with a module on them are left out, because modules bring their own
+    capacitors. For LEDs with a controller inside, such as the WS2812B, it is an info.
+    """
     if any(_IDEAL_SOURCE.fullmatch(part.symbol_name) for part in circuit.parts):
         return  # a simulation
     makers = {id(regulator.part) for regulator in circuit.regulators}
@@ -389,7 +431,12 @@ def _ground_groups(circuit: Circuit) -> Callable[[Net], int]:
 
 @rule("split-ground", "Two grounds that are never connected", WARNING)
 def split_ground(circuit: Circuit) -> Iterator[Problem]:
-    """A chip uses two grounds that are not connected anywhere."""
+    """A chip uses two grounds, such as `GND` and `AGND`, and nothing connects them.
+
+    The current of one side then has no way back, or takes it through the chip. Two grounds have
+    to meet at one point of the board, for example in a net tie, a 0 Ω resistor or a ferrite bead.
+    The rule leaves out isolated chips, shields and the grounds behind an isolation barrier.
+    """
     group = _ground_groups(circuit)
     told = set()
     for part in circuit.of_kind(Kind.CHIP):
@@ -421,7 +468,11 @@ def split_ground(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("wrong-rail", "Supply pin on a rail with another voltage", ERROR)
 def wrong_rail(circuit: Circuit) -> Iterator[Problem]:
-    """The name of a supply pin says one voltage and its rail has another."""
+    """The name of a supply pin says one voltage, and its rail has a higher one or the other sign.
+
+    An example is a pin called `VDD_3V3` on `+5V`. A rail with less than the pin asks for is not
+    reported, because many chips allow it.
+    """
     for part in circuit.of_kind(Kind.CHIP, Kind.MODULE, Kind.CONNECTOR):
         for pin in part.pins:
             name = clean(pin.name)

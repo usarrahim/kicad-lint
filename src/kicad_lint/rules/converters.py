@@ -23,7 +23,11 @@ def _is_small(element: Element) -> bool:
 
 @rule("bootstrap-capacitor", "Converter without a bootstrap capacitor", ERROR)
 def bootstrap_capacitor(circuit: Circuit) -> Iterator[Problem]:
-    """The upper transistor of a step-down converter needs a capacitor from BOOT to SW."""
+    """A step-down converter has no capacitor from its BOOT pin to its SW pin.
+
+    The upper transistor inside needs a gate voltage above the input voltage, and this capacitor
+    delivers it. Types with the capacitor inside are left out.
+    """
     for part in circuit.of_kind(Kind.CHIP):
         boots = [pin for pin in part.pins if _BOOT.fullmatch(clean(pin.name))]
         switches = [pin for pin in part.pins if _SWITCH.fullmatch(clean(pin.name))]
@@ -51,7 +55,11 @@ def bootstrap_capacitor(circuit: Circuit) -> Iterator[Problem]:
 
 @rule("missing-inductor", "Converter without an inductor", ERROR)
 def missing_inductor(circuit: Circuit) -> Iterator[Problem]:
-    """The switch pin of a converter leads to no inductor."""
+    """The switch pin of a converter leads to no inductor.
+
+    Converters with the inductor inside are left out, and so are converters whose input is not
+    wired yet.
+    """
     for regulator in circuit.regulators:
         part = regulator.part
         switches = [
@@ -86,7 +94,13 @@ def _is_magnetic(circuit: Circuit, pin: Pin) -> bool:
 
 @rule("catch-diode", "Converter without its diode", ERROR)
 def catch_diode(circuit: Circuit) -> Iterator[Problem]:
-    """A converter with a single switch inside needs a diode at the switch pin."""
+    """A converter with only one transistor inside has no diode at its switch pin.
+
+    When the transistor turns off, the current of the inductor has to go through this diode.
+    Without it the voltage at the pin jumps far beyond the supply or below ground. Many newer
+    types have a second transistor for this. The rule knows from the datasheet which type a
+    converter is.
+    """
     for regulator in circuit.regulators:
         part, switch = regulator.part, regulator.switch
         data = data_for(part)
