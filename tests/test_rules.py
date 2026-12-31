@@ -741,6 +741,99 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "That is fine if it warns of a reversed input.",
         SUPPLY + "J2 Conn_01x02 1=VIN 2=GND\nC3 1uF VIN GND\nLED1 red GND $led\nR1 1k $led VIN",
     ),
+    (
+        "reversed-polarity",
+        "LEDs between a controller and ground, turned round",
+        "error",
+        "LED1 and LED2 never light: their anodes are on ground, and U2 pin 3 (PA0) and pin 4 (PA1)"
+        " are never below that.",
+        MCU.format("PA0=A PA1=B") + "R1 330 A $a\nLED1 red GND $a\nR2 330 B $b\nLED2 red GND $b",
+    ),
+    (
+        "reversed-polarity",
+        "LED between the supply and a controller, turned round",
+        "error",
+        "LED1 never lights: its cathode is on +3V3, and U2 pin 3 (PA0) is never above that.",
+        MCU.format("PA0=A") + "R1 330 A $a\nLED1 red $a +3V3\nJ2 Conn_01x02 1=A 2=GND",
+    ),
+    (
+        "reversed-polarity",
+        "LED at a transistor to ground, turned round",
+        "error",
+        "LED1 never lights: its cathode is on +5V, and Q1 pin 3 (C) is never above that.",
+        LAMP.replace("$load", "$led") + "LED1 red $c $led\nQ1 MMBT3904 B=$b E=GND C=$c",
+    ),
+    (
+        "reversed-polarity",
+        "LED at a controller board, turned round",
+        "error",
+        "LED1 never lights: its cathode is on +3V3, and A1 pin 4 (IO8) is never above that.",
+        SUPPLY + "A1 RF_Module:ESP32-C3-SuperMini 5V=+5V GND=GND 3V3=+3V3 IO8:bidirectional=A\n"
+        "R1 330 A $a\nLED1 red $a +3V3",
+    ),
+    (
+        "reversed-polarity",
+        "LED on 3.3 V at an output of 5 V",
+        None,
+        "",
+        SUPPLY + "U2 74AHCT1G125 VCC=+5V GND=GND A=IN OE=GND Y:output=OUT\nC3 100nF +5V GND\n"
+        "R1 330 OUT $a\nLED1 red $a +3V3\nJ2 Conn_01x02 1=IN 2=GND",
+    ),
+    (
+        "reversed-polarity",
+        "LED at an output below ground",
+        None,
+        "",
+        SUPPLY + "U2 Regulator_SwitchedCapacitor:ICL7660 V+=+5V GND=GND -VOUT:output=$n\n"
+        "C3 10uF +5V GND\nC4 10uF GND $n\nR1 1k $n $k\nLED1 red GND $k",
+    ),
+    (
+        "reversed-polarity",
+        "LED at an op-amp with a negative supply",
+        None,
+        "",
+        "J1 Conn_01x04 1=+12V 2=GND 3=-12V 4=IN\n"
+        "U1 Amplifier_Operational:TL071 +=IN -=OUT ~:output=OUT V+=+12V V-=-12V\n"
+        "C1 100nF +12V GND\nC2 100nF -12V GND\nR1 1k OUT $k\nLED1 red GND $k",
+    ),
+    (
+        "reversed-polarity",
+        "LED on two rails that are drawn as one",
+        None,
+        "",
+        MCU.format("PA0=A") + "R1 330 A $k\nLED1 red +5V|GND $k",
+    ),
+    (
+        "reversed-polarity",
+        "LED on 3.3 V behind a pull-up to 5 V",
+        None,
+        "",
+        LAMP.replace("$load", "$c") + "R1 1k $c $a\nLED1 red $a +3V3\nQ1 MMBT3904 B=$b E=GND C=$c",
+    ),
+    (
+        "reversed-polarity",
+        "LED at a transistor and at a connector",
+        None,
+        "",
+        LAMP.replace("$load", "+5V_OUT")
+        + "LED1 red $c +3V3\nQ1 MMBT3904 B=$b E=GND C=$c\nJ2 Conn_01x02 1=$c 2=+5V_OUT",
+    ),
+    (
+        "reversed-polarity",
+        "LED at a transistor to a higher rail",
+        None,
+        "",
+        LAMP.replace("$load", "+5V_OUT")
+        + "LED1 red $c +3V3\nQ1 MMBT3906 B=$b E=+5V C=$c\nJ2 Conn_01x02 1=+5V_OUT 2=GND",
+    ),
+    (
+        "reversed-polarity",
+        "LED that shows a blown fuse",
+        None,
+        "",
+        SUPPLY + "Q1 AO3401A@SOT-23 G=GND S=+5V D=$q\nF1 1A $q +5V_OUT\nR1 1k $q $a\n"
+        "LED1 red $a +5V_OUT\nJ2 Conn_01x02 1=+5V_OUT 2=GND",
+    ),
     ("shorted-part", "a bridge of 0 ohm", None, "", SUPPLY + "R1 0R GND GND"),
     (
         "base-resistor",

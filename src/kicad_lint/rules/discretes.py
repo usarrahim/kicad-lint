@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from collections.abc import Iterator
 
 from ..circuit import Circuit, Element
@@ -100,6 +101,7 @@ def _source(circuit: Circuit, start: Net, led: Element) -> tuple[str, Net] | Non
 @rule("reversed-polarity", "Part connected the wrong way round", ERROR)
 def reversed_polarity(circuit: Circuit) -> Iterator[Problem]:
     """A polarised capacitor, a diode or an LED is turned round."""
+    dark: dict[tuple[str, int], dict[int, tuple[Element, Pin]]] = defaultdict(dict)
     for e in circuit.elements:
         if e.shorted:
             continue
@@ -134,20 +136,122 @@ def reversed_polarity(circuit: Circuit) -> Iterator[Problem]:
                     fix="Turn it round.",
                     severity=ERROR if one_way else WARNING,
                 )
-        elif (
-            e.kind is Kind.LED
-            and e.oriented
-            and _pulled(circuit, e.a.net, e) == "GND"
-            and _pulled(circuit, e.b.net, e) == "rail"
-        ):
-            at_input = _is_at_the_input(circuit, e)
-            yield Problem(
-                f"{e.part.ref} never lights: its anode goes to ground and its cathode to a supply."
-                + (" That is fine if it warns of a reversed input." if at_input else ""),
-                (e.part, e.a.net, e.b.net),
-                fix="Turn it round.",
-                severity=WARNING if at_input else None,
-            )
+        elif e.kind is Kind.LED and e.oriented:
+            high, low = _pulled(circuit, e.a.net, e), _pulled(circuit, e.b.net, e)
+            if high and low and circuit.is_ground(high) and not circuit.is_ground(low):
+                at_input = _is_at_the_input(circuit, e)
+                yield Problem(
+                    f"{e.part.ref} never lights: its anode goes to ground and its cathode to a"
+                    " supply."
+                    + (" That is fine if it warns of a reversed input." if at_input else ""),
+                    (e.part, e.a.net, e.b.net),
+                    fix="Turn it round.",
+                    severity=WARNING if at_input else None,
+                )
+            elif why := _is_dark(circuit, e, high, low):
+                rail, pin = why
+                dark[rail, id(pin.part)].setdefault(id(e.part), (e, pin))
+    for (rail, _), found in dark.items():
+        yield _dark_leds(
+            rail, [led.part for led, _ in found.values()], [p for _, p in found.values()]
+        )
+
+
+def _dark_leds(rail: str, leds: list[Part], pins: list[Pin]) -> Problem:
+    """LEDs that never light, all at the same chip."""
+    if len(leds) == 1:
+        text = f"{leds[0].ref} never lights: its "
+        text += f"cathode is on {rail}" if rail else "anode is on ground"
+        text += f", and {pins[0].label} is"
+    else:
+        text = f"{listed([led.ref for led in leds])} never light: their "
+        text += f"cathodes are on {rail}" if rail else "anodes are on ground"
+        names = listed([f"pin {pin.number} ({pin.name})" for pin in pins])
+        text += f", and {pins[0].part.ref} {names} are"
+    return Problem(
+        f"{text} never {'above' if rail else 'below'} that.",
+        (*leds, *pins),
+        fix="Turn it round." if len(leds) == 1 else "Turn them round.",
+    )
+
+
+def _is_dark(
+    circuit: Circuit, led: Element, high: Net | None, low: Net | None
+) -> tuple[str, Pin] | None:
+    """The pin of a chip that can never light this LED.
+
+    With the name of the rail at the cathode, or an empty text if the anode is on ground.
+    """
+    if any(circuit.shorted_names(net) for net in (led.a.net, led.b.net, high, low) if net):
+        return None
+    if high and not low and circuit.is_ground(high):
+        pin = _driver(circuit, led.b.net, led, None)
+        if pin and not any(circuit.is_negative(net) for net in circuit.design.nets):
+            return "", pin
+    if low and not high and not circuit.is_ground(low):
+        pin = _driver(circuit, led.a.net, led, low)
+        if pin:
+            return low.title, pin
+    return None
+
+
+def _driver(circuit: Circuit, start: Net, led: Element, rail: Net | None) -> Pin | None:
+    """The output that drives one end of an LED, if nothing brings that end above ``rail``.
+
+    Without a rail the question is whether something brings it below ground.
+    """
+    volts = circuit.voltage(rail) if rail else None
+    same = {id(net) for net in circuit.tied(rail)} if rail else set()
+
+    def fits(net: Net) -> bool:
+        if rail is None or id(net) in same or circuit.is_ground(net):
+            return True
+        here = circuit.voltage(net)
+        return here is not None and volts is not None and here <= volts
+
+    found, nets = None, [start]
+    for net in nets:  # grows on the way
+        others = [pin for pin in circuit.pins(net) if pin.part is not led.part]
+        output = next((pin for pin in others if _is_output(circuit, pin)), None)
+        if output:
+            supplies = [pin.net for pin in circuit.supply_pins(output.part)]
+            if _IS_3V3.search(_text(output.part)):  # the 5 V pin of these boards is for USB
+                supplies = [net for net in supplies if circuit.voltage(net) != 5]
+            if output.name.startswith("-") or not all(map(fits, supplies)):
+                return None
+            found = found or output
+            continue  # nothing else can bring this net beyond the supply of the chip
+        for pin in others:
+            kind = circuit.kind(pin.part)
+            if kind is Kind.RESISTOR:
+                end = next(e for e in circuit.at(net, kind) if e.part is pin.part).other(net)
+                if not circuit.is_rail(end):
+                    nets += [end] if end not in nets else []
+                elif not fits(end):
+                    return None
+            elif kind in (Kind.TRANSISTOR, Kind.OPTOCOUPLER) and _is_low_side(circuit, pin):
+                found = found or pin
+            elif kind not in (Kind.CAPACITOR, Kind.TEST_POINT):
+                return None
+    return found
+
+
+# Controller boards whose pins work with 3.3 V.
+_IS_3V3 = re.compile(
+    r"ESP|PICO|RP2|STM32|XIAO|TEENSY|NRF5|PILL|NODEMCU|WEMOS|D1.?MINI", re.IGNORECASE
+)
+
+
+def _is_output(circuit: Circuit, pin: Pin) -> bool:
+    kinds = ("output", "bidirectional", "tri_state")
+    return circuit.kind(pin.part) in (Kind.CHIP, Kind.MODULE) and pin.kind in kinds
+
+
+def _is_low_side(circuit: Circuit, pin: Pin) -> bool:
+    """The upper end of a transistor whose lower end is on ground."""
+    foot = _pin(pin.part, "E", "S", "EMITTER", "SOURCE")
+    upper = foot is not None and foot is not pin and clean(pin.name)[:1] in ("C", "D")
+    return upper and foot is not None and circuit.is_ground(foot.net)
 
 
 def _is_at_the_input(circuit: Circuit, led: Element) -> bool:
@@ -214,20 +318,20 @@ def _capacitor_ends(e: Element) -> tuple[Pin | None, Pin | None]:
     return None, None
 
 
-def _pulled(circuit: Circuit, start: Net, led: Element) -> str | None:
-    """``GND`` or ``rail`` if this net leads only there, through resistors or directly."""
-    if circuit.is_ground(start):
-        return "GND"
-    if _is_positive(circuit, start):
-        return "rail"
+def _pulled(circuit: Circuit, start: Net, led: Element) -> Net | None:
+    """Ground or the positive rail, if this net leads only there, directly or through a resistor."""
+
+    def is_end(net: Net) -> bool:
+        return circuit.is_ground(net) or _is_positive(circuit, net)
+
+    if is_end(start):
+        return start
     others = [pin for pin in circuit.pins(start) if pin.part is not led.part]
     if len(others) != 1 or circuit.kind(others[0].part) is not Kind.RESISTOR:
         return None
     resistor = next(iter(circuit.at(start, Kind.RESISTOR)), None)
     end = resistor.other(start) if resistor else None
-    if end is None:
-        return None
-    return "GND" if circuit.is_ground(end) else "rail" if _is_positive(circuit, end) else None
+    return end if end and is_end(end) else None
 
 
 _BRIDGE_VALUES = re.compile(r"^(?:0R?|0 ?(?:OHM|Ω)|R0|DNP|NC|NM|NF|N/A)", re.IGNORECASE)
