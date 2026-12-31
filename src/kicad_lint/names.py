@@ -102,7 +102,7 @@ def is_negative(name: str) -> bool:
         return True
     if text.endswith("-"):
         return is_supply(text.rstrip("-"))
-    if any(_SIGNAL_WORD.fullmatch(word) for word in words):
+    if any(_SIGNAL_WORD.fullmatch(word) and word != "DRV" for word in words):
         return False
     return any(_NEGATIVE_VOLTS.fullmatch(word) for word in words) or (
         any(_NEGATIVE_WORD.fullmatch(word) for word in words)
@@ -148,7 +148,7 @@ _OTHER_PIN = re.compile(
     rf"|\+?(?:[A-Z]{{1,5}}[_-]?)?V_?(?:CC|DD)_?{_CORE}\w*|VCORE|VCCINT\w*"
 )
 _NO_SUPPLY_PIN = re.compile(
-    r"\w*(?:REF|VCAP|VREG_?(?:LX|VOUT|FB)|SENSE|BST|BOOT|BOOST|VCCEN|_EN)\w*|V?OUT\w*"
+    r"\w*(?:REF|VCAP|VREG_?(?:LX|VOUT|FB)|SENSE|BST|BOOT|BOOST|VCCEN|_EN|_MON|OTP)\w*|V?OUT\w*"
 )
 
 

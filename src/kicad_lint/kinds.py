@@ -28,6 +28,7 @@ class Kind(StrEnum):
     SWITCH = "switch"
     JUMPER = "jumper"
     NET_TIE = "net tie"
+    FILTER = "EMI filter"
     FUSE = "fuse"
     CRYSTAL = "crystal"
     BATTERY = "battery"
@@ -63,18 +64,25 @@ _BY_SYMBOL: list[tuple[Kind, re.Pattern[str]]] = [
         ),
     ),
     (Kind.NET_TIE, _words(r"net[-_ ]?tie")),
+    (
+        Kind.FILTER,
+        _words(
+            r"^c_feedthrough|filter_emi_(?:c|clc|lcl)$|emi_filter_(?:c|clc|lcl)$|(?:^|_)nfm\d\d|^yff\d"
+        ),
+    ),
     (Kind.TEST_POINT, _words(r"test_?\s?(?:point|pad)|^tp\d*$|probe|harwin_s1751|^testpoint")),
-    (Kind.JUMPER, _words(r"jumper|^jp_|^sj_")),
+    (Kind.JUMPER, _words(r"jumper|^jp_|^sj(?:_|\d?$)")),
     (
         Kind.MODULE,
         _words(
-            r"arduino_?(?:uno|nano|mega|micro|pro|leonardo|due|zero|mkr)|raspberry_?pi_?pico"
-            r"|^pico(?:_?2)?(?:_?w)?$"
-            r"|rp2040[-_ ]?zero|nodemcu|dev_?(?:kit|board|module)|xiao|teensy"
+            r"arduino_?(?:uno|nano|mega|micro|pro|leonardo|due|zero|mkr)|pi[-_ ]?pico|evb[-_]pico"
+            r"|^pico(?:[-_ ]?2)?(?:[-_ ]?w)?$|pyboard|beagle|^gy-?\d\d"
+            r"|rp2040[-_ ]?zero|node[-_ ]?mcu|dev_?(?:kit|board|module)|xiao|teensy"
             r"|pro[-_ ]?micro|nice[-_! ]{0,2}nano"
-            r"|black_?pill|blue_?pill|esp32-?cam|mikroe|_click|daisy|pololu|dc-dc-|radxa_cm|^cm[345]|compute_?module"
+            r"|black_?pill|blue_?pill|esp32-?cam|mikroe|_click|daisy|pol[ou]lu|dc-dc-|radxa_cm|^cm[345]|compute_?module"
             r"|jetson|feather|super_?mini|wemos|^d1_mini|nucleo|trinket|qt_?py|stepstick|breakout"
-            r"|raspberrypi-zero|^hlk-|hc-?sr0|dfplayer|_module$|^module|elite-?[cp]i?|kb2040"
+            r"|raspberrypi-zero|^hlk-|hc-?sr0|dfplayer|[-_ ](?:module|board|carrier)$|^module"
+            r"|elite-?[cp]i?|kb2040|mini[-_ ]?esp32"
             r"|sea-?picro|bonsai|itsybitsy|lolin|ttgo|(?:^|[-_ ])stamp(?![a-z])|^wt32"
             r"|^m5stack|^m5stamp|^lilygo|^heltec|^mh-cd42"
         ),
@@ -181,6 +189,18 @@ _BY_SYMBOL: list[tuple[Kind, re.Pattern[str]]] = [
 ]
 
 _MODULE = dict(_BY_SYMBOL)[Kind.MODULE]
+# Chips that are also sold on a small board under the same name, and the most pins such a board has.
+_ON_SMALL_BOARD = (
+    (_words(r"a4988|drv88(?:24|25|34)|tmc2\d{3}"), 18),
+    (_words(r"mpu[-_ ]?\d{4}|nrf24l01"), 10),
+)
+# The pins of a ready-made converter.
+_CONVERTER_PINS = re.compile(r"V?(?:IN|OUT)[+-]|B(?:AT)?[+-]|GND|EN")
+# Diode arrays that people number like chips.
+_ARRAY = _words(
+    r"usblc6|srv05|prtr5v|^sp05\d|^sp30\d|^nup\d|^esda\d|^ip42\d\d|^rclamp|^pesd|^cdsot|^ecmf"
+    r"|^usb6b|^tpd\d+e|^tpd[248]s0(?:09|12)|^sm712|^emif\d"
+)
 _CONNECTOR = _words(r"connector")
 
 _LIBRARIES = {
@@ -290,6 +310,17 @@ _RESCUED = re.compile(r"^.*-rescue_|[-_]rescue[-_].*$", re.IGNORECASE)
 _CHIP_LIKE = {"DIN", "DOUT", "DI", "DO", "CIN", "SDI", "CLK", "DATA"}
 
 
+def _is_small_board(part: Part, symbol: str, pins: int) -> bool:
+    """A ready-made board that carries the name of its chip."""
+    names = {clean(pin.name) for pin in part.pins}
+    if {"IN+", "OUT+"} <= {name.lstrip("V") for name in names}:
+        return all(_CONVERTER_PINS.fullmatch(name) for name in names)
+    return any(
+        pins <= most and (chip.search(symbol) or chip.search(part.value))
+        for chip, most in _ON_SMALL_BOARD
+    )
+
+
 def kind_of(part: Part) -> Kind:
     """Judge by the symbol first, then by the reference and the pins."""
     library, _, symbol = part.symbol.rpartition(":")
@@ -308,7 +339,9 @@ def kind_of(part: Part) -> Kind:
         if not (found is Kind.OPTOCOUPLER and powered):  # digital isolators are chips
             return found
     found = Kind.OTHER
-    if prefix not in ("U", "IC") or not powered or pins < 5:
+    if prefix in ("U", "IC") and _is_small_board(part, symbol, pins):
+        found = Kind.MODULE
+    elif prefix not in ("U", "IC") or not powered or pins < 5:
         for kind, pattern in _BY_SYMBOL:
             if pattern.search(symbol):
                 found = kind
@@ -317,6 +350,8 @@ def kind_of(part: Part) -> Kind:
         found = Kind.MODULE
     elif _CONNECTOR.search(symbol):
         found = Kind.CONNECTOR
+    elif pins <= 12 and (_ARRAY.search(symbol) or _ARRAY.search(part.value)):
+        found = Kind.PROTECTION
 
     if found is Kind.LED and (powered or _CHIP_LIKE & {clean(pin.name) for pin in part.pins}):
         return Kind.CHIP  # addressable LEDs have a controller inside

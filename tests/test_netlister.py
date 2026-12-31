@@ -242,6 +242,15 @@ def test_kicad_6_keeps_values_in_the_root_file(tmp_path):
     ]
 
 
+def test_the_symbol_replaces_a_value_that_only_the_simulator_knows(tmp_path):
+    path = write(
+        tmp_path / "a.kicad_sch",
+        resistor("R1", 50, 50, value="${SIM.PARAMS}"),
+        resistor("R2", 70, 50, value="1k"),
+    )
+    assert [part.value for part in load_schematic(path).parts] == ["R", "1k"]
+
+
 def test_no_connect_pins_and_flags(tmp_path):
     design = load_schematic(
         write(

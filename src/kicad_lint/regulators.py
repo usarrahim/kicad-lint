@@ -10,7 +10,7 @@ from .model import Part
 # Written out: AMS1117-3.3, "LM1117 3.3V", SPX3819M5-L-3-3, R-78E5.0-0.5, TPS7A2033 (+3.3V_ANA).
 _WRITTEN = [
     re.compile(r"R-?78[A-Z]*?(\d{1,2}[.]\d)"),
-    re.compile(r"^OKI-78SR-(\d)[./](?=\d)|^OKI-78SR-(\d)_"),
+    re.compile(r"^OKI-78SR-(\d(?:\.\d)?)[_/]"),
     re.compile(r"(?<![\d.])[-_ (+]*(\d{1,2}[.]\d{1,2})(?=V|T|C|Y|_|-|/|\s|\)|#|A?G|K|$|D|R|I|X)"),
     re.compile(r"-(\d)-(\d)$"),
     re.compile(r"(?<![\dA-Z.])(\d)V(\d)(?!\d)"),

@@ -25,7 +25,13 @@ from .parts import data_for
 from .regulators import part_output
 from .values import parse_rating, parse_value, say_volts
 
-_LETTER = {Kind.RESISTOR: "R", Kind.CAPACITOR: "C", Kind.INDUCTOR: "L", Kind.FERRITE: "R"}
+_LETTER = {
+    Kind.RESISTOR: "R",
+    Kind.CAPACITOR: "C",
+    Kind.INDUCTOR: "L",
+    Kind.FERRITE: "R",
+    Kind.FILTER: "C",
+}
 _DIODES = (Kind.DIODE, Kind.ZENER, Kind.TVS, Kind.LED)
 _VALUE_FIELDS = ("Resistance", "Capacitance", "Inductance", "Value2", "VALUE", "Val")
 _OUT = re.compile(
@@ -159,7 +165,7 @@ class Circuit:
 
     @cached_property
     def elements(self) -> list[Element]:
-        return [element for part in self.parts for element in self._split(part)]
+        return [element for part in self.parts for element in self.split(part)]
 
     @cached_property
     def _by_net(self) -> dict[int, list[Element]]:
@@ -175,7 +181,8 @@ class Circuit:
         found = self._by_net.get(id(net), [])
         return [e for e in found if not e.shorted and (not kinds or e.kind in kinds)]
 
-    def _split(self, part: Part) -> Iterator[Element]:
+    def split(self, part: Part) -> Iterator[Element]:
+        """The two-terminal elements of a part."""
         kind, pins = self.kind(part), part.pins
         value = self.value(part)
         if kind in _DIODES:
@@ -184,6 +191,8 @@ class Circuit:
             yield Element(part, kind, pins[0], pins[1], value)
         elif kind in (Kind.RESISTOR, Kind.CAPACITOR):
             yield from (Element(part, kind, a, b, value) for a, b in _array(pins))
+        elif kind is Kind.FILTER:
+            yield from self._filter(part)
         elif kind is Kind.JUMPER and "bridged12" in part.symbol_name.lower():
             yield Element(part, kind, pins[0], pins[1], None)
         elif kind is Kind.CRYSTAL:
@@ -196,6 +205,16 @@ class Circuit:
         elif kind in (Kind.SWITCH, Kind.FUSE, Kind.NET_TIE, Kind.FERRITE, Kind.INDUCTOR):
             nets = list({id(pin.net): pin for pin in pins}.values())
             yield from (Element(part, kind, nets[0], other, value) for other in nets[1:])
+
+    def _filter(self, part: Part) -> Iterator[Element]:
+        """A filter with three pins: straight through, with a capacitor to the middle pin."""
+        ground = [p for p in part.pins if is_ground(p.name)] or part.pins[:0]
+        ground = ground or [p for p in part.pins if p.number == "2"]
+        ends = [pin for pin in part.pins if pin not in ground]
+        if len(ends) == 2 and ground:
+            yield Element(part, Kind.FERRITE, ends[0], ends[1])
+            for end in ends:
+                yield Element(part, Kind.CAPACITOR, end, ground[0], self.value(part))
 
     # --- regulators ---
 
@@ -273,7 +292,8 @@ class Circuit:
             return not (wrong_name and len(supplied) > len(grounded))
         if any(is_supply(name) or is_negative(name) for name in names):
             return False
-        return len(grounded) >= 2 and not supplied
+        # The name says nothing. Somebody drew a power symbol, so one ground pin is enough.
+        return len(grounded) >= (1 if net.power_names else 2) and not supplied
 
     def is_supply(self, net: Net) -> bool:
         """A positive rail."""

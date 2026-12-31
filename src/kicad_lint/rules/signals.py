@@ -19,7 +19,8 @@ _SCL = re.compile(r"(?:I2C|IIC|TWI|SMB|M|S)?\d?_?SCL_?[A-JL-Z]?\d?|SMB_?CLK")
 _SELECT = re.compile(r"N?_?CS_?[NB]?|SS|NSS|CSX|SCS|SPI_CS|CE|D/?C|DCX|RS|D/CX|A0/DC|SCE")
 # Level shifters, buffers and receivers with pull-ups inside.
 _OWN_PULL_UP = re.compile(
-    r"[TLN]XS010\d|TCA9406|TCA980\d|NTS010\d|(?:MAX|SAM|NEO|ZED|CAM)-?[A-Z]?(?:8|9|10)\w?"
+    r"[TLN]XS010\d|TCA9406|TCA980\d|NTS010\d|TPD12S01[56]"
+    r"|(?:MAX|SAM|NEO|ZED|CAM)-?[A-Z]?(?:8|9|10)\w?"
 )
 # The second port of a sensor, for another sensor. It has its own pull-ups.
 _SENSOR_PORT = re.compile(r"SDA_C|SCL_C|ASDA|ASCL|AUX_?(?:SDA|SCL|DA|CL)")
@@ -130,6 +131,11 @@ _PAIRS = (
 )
 
 
+def _is_unique(pin: Pin) -> bool:
+    """False if a mistake in the symbol gave both lines of a pair the same name."""
+    return all(other.net is pin.net or other.name != pin.name for other in pin.part.pins)
+
+
 def _is_small(element: Element) -> bool:
     """A series resistor in a data line."""
     return element.kind is Kind.RESISTOR and element.value is not None and element.value <= 47
@@ -160,7 +166,12 @@ def swapped_lines(circuit: Circuit) -> Iterator[Problem]:
             pins = [pin for member in line for pin in circuit.pins(member) if id(pin.part) in both]
             a = [pin for pin in pins if first.fullmatch(clean(pin.name))]
             b = [pin for pin in pins if second.fullmatch(clean(pin.name))]
-            pairs = [(x, y) for x in a for y in b if x.part is not y.part]
+            pairs = [
+                (x, y)
+                for x in a
+                for y in b
+                if x.part is not y.part and _is_unique(x) and _is_unique(y)
+            ]
             if one == "SDA" and a and b:
                 pairs.append((a[0], b[0]))
             joined = {id(pin.part) for pin in a} & {id(pin.part) for pin in b}
@@ -321,8 +332,8 @@ def swapped_uart(circuit: Circuit) -> Iterator[Problem]:
         )
 
 
-# The bus side of transceivers for CAN, LIN, RS-485 and RS-232, and of network chips.
-_BUS_PIN = re.compile(r"CAN_?[HL]\d?|LIN|WAKE|SPLIT|N?RE|DE|T\d?OUT|R\d?IN|MDIO|TXEN|TX_?EN")
+# The bus side of transceivers for CAN, LIN, K-line, RS-485 and RS-232, and of network chips.
+_BUS_PIN = re.compile(r"CAN_?[HL]\d?|LIN|K|WAKE|SPLIT|N?RE|DE|T\d?OUT|R\d?IN|MDIO|TXEN|TX_?EN")
 
 
 def _is_transceiver(part: Part) -> bool:
@@ -343,6 +354,7 @@ _OWN_LEVEL = re.compile(r"N?OCS?|N?OVC|NRST|MCLR|N?RESET|RST|MR")
 def open_drain(circuit: Circuit) -> Iterator[Problem]:
     """An output that can only pull low needs a resistor to a supply."""
     for part in circuit.of_kind(Kind.CHIP):
+        loose: dict[int, tuple[Pin, Pin]] = {}
         for pin in part.pins:
             if pin.kind != "open_collector" or circuit.is_open(pin) or circuit.is_rail(pin.net):
                 continue
@@ -361,10 +373,16 @@ def open_drain(circuit: Circuit) -> Iterator[Problem]:
                 continue
             if any(p.kind != "input" or _OWN_LEVEL.match(clean(p.name)) for p in readers):
                 continue  # most controllers have pull-ups that the program can turn on
+            loose.setdefault(id(pin.net), (pin, readers[0]))
+        if loose:
+            pins = [pin for pin, _ in loose.values()]
+            names = listed([f"pin {pin.number} ({pin.name})" for pin in pins])
+            nets = listed([pin.net.title for pin in pins])
             yield Problem(
-                f"{pin.label} can only pull low, and nothing pulls {pin.net.title} up.",
-                (pin, readers[0]),
-                fix="Add a pull-up resistor of about 10 kΩ.",
+                f"{part.ref} {names} can only pull low, and nothing pulls {nets} up.",
+                tuple(end for ends in loose.values() for end in ends),
+                fix="Add a pull-up resistor of about 10 kΩ"
+                + (" to each line." if len(pins) > 1 else "."),
             )
 
 
@@ -413,6 +431,8 @@ _CMOS = re.compile(
     r"(?:SN|CD|MC|MM|TC|NL[VX]?|U|M)?74(?:HC[TSU]?|HCTS|AHC[TU]?|AHCT1G|AC[TQ]?|FCT|LCX|LV[CXT]?|LVC[HZ]?"
     r"|LVT|ALVC|AUP|AUC|VHC[TU]?|VCX)(?:[123]G)?[TU]?\d|(?:CD|HEF|HCF|MC1|TC)4[05]\d\d"
 )
+# Pins that a symbol calls inputs although they are none: NC, and the clock output of a CD4060.
+_NO_INPUT = re.compile(r"N\.?C\.?|\(PHI\)O|PHI_?O|.*OUT")
 _AMPLIFIER = re.compile(r"op.?amp|operational|comparator", re.IGNORECASE)
 _AMPLIFIER_INPUT = re.compile(r"[+-]|(?:\d|[A-D])?_?IN_?(?:\d|[A-D])?_?[+-]|[+-]_?IN_?[A-D1-4]?")
 
@@ -421,7 +441,13 @@ _AMPLIFIER_INPUT = re.compile(r"[+-]|(?:\d|[A-D])?_?IN_?(?:\d|[A-D])?_?[+-]|[+-]
 def floating_input(circuit: Circuit) -> Iterator[Problem]:
     """An open input of a CMOS chip picks up noise. The output then switches at random."""
     for part in circuit.of_kind(Kind.CHIP):
-        open_pins = [pin for pin in part.pins if pin.kind == "input" and circuit.is_open(pin)]
+        open_pins = [
+            pin
+            for pin in part.pins
+            if pin.kind == "input"
+            and circuit.is_open(pin)
+            and not _NO_INPUT.fullmatch(clean(pin.name))
+        ]
         if not open_pins or not circuit.supply_pins(part):
             continue
         names = [clean(name) for name in part_numbers(part)]

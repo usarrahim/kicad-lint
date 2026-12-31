@@ -20,6 +20,9 @@ from kicad_lint.values import (
         ("0R", 0),
         ("4k7", 4700),
         ("4K7 1%", 4700),
+        ("1OK", 10e3),  # the letter O instead of a zero
+        ("1OOk", 100e3),
+        ("10Ohm", 10),
         ("4.7K", 4700),
         ("5,1k", 5100),
         ("2R2", 2.2),

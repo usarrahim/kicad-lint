@@ -23,14 +23,18 @@ def lint(circuit: Circuit, rules: Iterable[str] = RULES) -> list[Finding]:
 
 def _is_covered(finding: Finding, others: list[Finding]) -> bool:
     """Whether another finding says the same or explains this one."""
+    if finding.rule == "missing-decoupling":
+        known = {net for other in others if other.rule in _NO_CAPACITOR for net in other.nets}
+        if set(finding.nets) <= known:
+            return True
     for other in others:
         if other.rule == finding.rule or not set(other.nets) & set(finding.nets):
             continue
         if other.rule == "shorted-rails":
             return True  # everything on such a net looks wrong
-        if finding.rule == "missing-decoupling" and other.rule in _NO_CAPACITOR:
-            return True
-        if finding.rule == "unusual-pin" and set(other.parts) & set(finding.parts):
+        if finding.rule == "unusual-pin" and (
+            other.rule == "crystal-capacitors" or set(other.parts) & set(finding.parts)
+        ):
             return True
     return False
 
@@ -38,7 +42,7 @@ def _is_covered(finding: Finding, others: list[Finding]) -> bool:
 def _joined(findings: list[Finding]) -> Iterator[Finding]:
     """One finding for all copies of a sheet that is used more than once."""
     groups: dict[object, list[Finding]] = {}
-    for finding in findings:
+    for finding in {(finding.rule, finding.message): finding for finding in findings}.values():
         place = finding.place
         key = (finding.rule, place.file, place.x, place.y) if place else id(finding)
         groups.setdefault(key, []).append(finding)

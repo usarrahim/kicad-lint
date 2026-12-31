@@ -84,6 +84,9 @@ def _source(circuit: Circuit, start: Net, led: Element) -> tuple[str, Net] | Non
         part = pins[0].part
         kind = circuit.kind(part)
         if kind is Kind.TRANSISTOR and clean(pins[0].name) in ("C", "D"):
+            foot = _pin(part, "E", "S")
+            if foot and not circuit.is_rail(foot.net) and circuit.at(foot.net, Kind.RESISTOR):
+                return None  # a current source
             return "transistor", net
         if kind is Kind.CHIP and is_stiff(part) and pins[0].kind != "input":
             return "chip", net
@@ -116,6 +119,8 @@ def reversed_polarity(circuit: Circuit) -> Iterator[Problem]:
                     (e.part, plus.net, minus.net),
                     fix="Turn it round.",
                 )
+        elif e.kind in (Kind.DIODE, Kind.LED) and "photo" in e.part.value.lower():
+            continue  # a photodiode works in reverse
         elif e.kind in (Kind.DIODE, Kind.ZENER, Kind.TVS) and e.oriented:
             one_way = is_one_way(e.part)
             if (

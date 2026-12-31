@@ -20,7 +20,8 @@ _N = re.compile(r"(?<![A-Z])N(?:PN|[-_ ]?(?:MOS|FET|CH(?:AN(?:NEL)?)?(?![A-Z])))
 _P = re.compile(r"(?<![A-Z])P(?:NP|[-_ ]?(?:MOS|FET|CH(?:AN(?:NEL)?)?(?![A-Z])))", re.IGNORECASE)
 # Junction FETs and radio transistors have orders of their own.
 _OWN_ORDER = re.compile(
-    r"JFET|junction fet|MMBFJ|(?:^|\W)(?:J1\d\d|J20\d|2SK\d+|BF2?[45]\d\d|2SC19[4-7]\d|RD\d\dH)",
+    r"JFET|junction fet|MMBFJ"
+    r"|(?:^|\W)(?:J1\d\d|J20\d|2SK\d+|BF2?[45]\d\d|2SC19[4-7]\d|RD\d\dH|MRF\d|BLF\d)",
     re.IGNORECASE,
 )
 
@@ -88,6 +89,8 @@ def usual_order(part: Part) -> tuple[str, str] | None:
     package = part.footprint.partition(":")[2] or part.footprint
     if _OWN_ORDER.search(f"{part.value} {part.symbol_name} {part.description}"):
         return None
+    if "eagle-import" in part.symbol:
+        return None  # Eagle numbers the pads as it likes, and the footprint fits the symbol
     known = by_name(part)
     if _TO92.fullmatch(package):
         if known and known.to92:

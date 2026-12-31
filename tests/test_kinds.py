@@ -38,6 +38,7 @@ def made(ref: str, symbol: str, value: str = "", pins: str = "1 2", **more: str)
         ("F1", "Device:Polyfuse", "500mA", Kind.FUSE),
         ("R1", "board-eagle-import:SparkFun-Resistors_10KOHM", "10k", Kind.RESISTOR),
         ("D1", "board-eagle-import:SparkFun-LED_LED-RED0603", "RED", Kind.LED),
+        ("SJ1", "Jumper:SJ_2", "SJ", Kind.JUMPER),
     ],
 )
 def test_two_pin_parts(ref: str, symbol: str, value: str, kind: Kind) -> None:
@@ -70,6 +71,17 @@ CHIP = "VDD:power_in GND:power_in SDA:bidirectional SCL:input ALERT:output"
         ("U1", "Isolator:PC817", "1 2 3 4", Kind.OPTOCOUPLER),
         ("U1", "Isolator:ISO1540", CHIP, Kind.CHIP),
         ("U1", "Power_Protection:USBLC6-2SC6", "1 2 3 4 5 6", Kind.PROTECTION),
+        ("U1", "own:TPD4S009", "D1+ GND D1- D2+ VCC D2-", Kind.PROTECTION),
+        ("C1", "Device:C_Feedthrough", "1 2 3", Kind.FILTER),
+        ("FL1", "Device:Filter_EMI_C", "1 2 3", Kind.FILTER),
+        ("U1", "own:Pi_Pico", CHIP, Kind.MODULE),
+        ("U1", "own:NodeMCU_V3", CHIP, Kind.MODULE),
+        ("U1", "own:MP1584", "IN+ IN- OUT+ OUT-", Kind.MODULE),
+        ("U1", "own:TP4056", "IN+ IN- B+ B- OUT+ OUT-", Kind.MODULE),
+        ("U1", "own:MPU6050", CHIP, Kind.MODULE),
+        ("U1", "Sensor_Motion:MPU-6050", " ".join(f"P{n}" for n in range(13)), Kind.CHIP),
+        ("U1", "own:DRV8825", " ".join(f"P{n}" for n in range(16)), Kind.MODULE),
+        ("U1", "Driver_Motor:DRV8825PWP", " ".join(f"P{n}" for n in range(29)), Kind.CHIP),
     ],
 )
 def test_parts_with_more_pins(ref: str, symbol: str, pins: str, kind: Kind) -> None:

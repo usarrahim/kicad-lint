@@ -54,7 +54,7 @@ def _outside(volts: float, exact: bool, limits: PartData) -> tuple[str, Severity
 @rule("supply-voltage", "Supply voltage outside the limits of the part", ERROR)
 def supply_voltage(circuit: Circuit) -> Iterator[Problem]:
     """A part gets more or less voltage than its datasheet allows."""
-    found: dict[tuple[str, str, str, Severity, int], list[Pin]] = defaultdict(list)
+    found: dict[tuple[str, str, str, str, Severity, int], list[Pin]] = defaultdict(list)
     docs: dict[int, PartData] = {}
     for part in circuit.parts:
         data = data_for(part)
@@ -66,14 +66,16 @@ def supply_voltage(circuit: Circuit) -> Iterator[Problem]:
                 continue
             wrong = _outside(source.volts, source.exact, data.at(pin))
             if wrong:
-                key = (part.value, f"{source.text} at {pin.name or pin.number}", *wrong)
+                key = (data.doc, source.text, pin.name or pin.number, *wrong)
                 found[key].append(pin)
                 docs[id(pin)] = data
-    for (value, gets, text, severity, page), pins in found.items():
-        refs = listed(list(dict.fromkeys(pin.part.ref for pin in pins)))
-        verb = "gets" if len(pins) == 1 else "get"
+    for (_, gets, name, text, severity, page), pins in found.items():
+        refs = list(dict.fromkeys(pin.part.ref for pin in pins))
+        values = {pin.part.value for pin in pins}
+        value = values.pop() if len(values) == 1 else pins[0].part.symbol_name
         yield Problem(
-            f"{refs} ({value}) {verb} {gets}, {text}.",
+            f"{listed(refs)} ({value}) {'gets' if len(refs) == 1 else 'get'} {gets} at {name},"
+            f" {text}.",
             tuple(pins),
             fix="Change the supply, or use a part that is made for this voltage.",
             severity=severity,

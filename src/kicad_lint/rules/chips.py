@@ -209,8 +209,10 @@ def esp32_enable(circuit: Circuit) -> Iterator[Problem]:
         for pin in part.pins:
             if clean(pin.name) not in ("EN", "CHIP_PU", "CHIP_EN", "EN/CHIP_PU"):
                 continue
-            pulls = circuit.pulls(pin.net, switches=True)
-            if circuit.is_rail(pin.net) or any(not circuit.is_ground(net) for net, _ in pulls):
+            rails = [net for net, _ in circuit.pulls(pin.net, switches=True)]
+            if circuit.is_rail(pin.net) or any(
+                not circuit.is_ground(net) or circuit.shorted_names(net) for net in rails
+            ):
                 continue
             if any(
                 circuit.kind(p.part) in (Kind.CHIP, Kind.MODULE, Kind.CONNECTOR)
@@ -285,6 +287,7 @@ def esp32_input_only(circuit: Circuit) -> Iterator[Problem]:
     for _, family, pins in _esp32(circuit):
         if family:
             continue
+        buttons: list[tuple[Pin, Pin]] = []
         for number in range(34, 40):
             pin = pins.get(number)
             if pin is None or circuit.is_open(pin) or circuit.is_rail(pin.net):
@@ -295,11 +298,8 @@ def esp32_input_only(circuit: Circuit) -> Iterator[Problem]:
             if any(circuit.pulls(net) for net in line):
                 continue
             if Kind.SWITCH in kinds and kinds <= {Kind.SWITCH, Kind.CAPACITOR, Kind.TEST_POINT}:
-                yield Problem(
-                    f"{pin.label} reads a switch, but it has no pull-up: this pin has none inside.",
-                    (pin, *(p for p in others if circuit.kind(p.part) is Kind.SWITCH)),
-                    fix="Add a 10 kΩ resistor to 3.3 V, or use another pin.",
-                )
+                switch = next(p for p in others if circuit.kind(p.part) is Kind.SWITCH)
+                buttons.append((pin, switch))
                 continue
             driven = [
                 p
@@ -315,6 +315,15 @@ def esp32_input_only(circuit: Circuit) -> Iterator[Problem]:
                     (pin, driven[0]),
                     fix="Move the signal to a pin that can be an output.",
                 )
+        if buttons:
+            names = listed([f"pin {pin.number} ({pin.name})" for pin, _ in buttons])
+            one = len(buttons) == 1
+            yield Problem(
+                f"{buttons[0][0].part.ref} {names} {'reads a switch' if one else 'read switches'}"
+                " without a pull-up resistor. These pins have none inside.",
+                tuple(pin for pair in buttons for pin in pair),
+                fix="Add 10 kΩ to 3.3 V, or use another pin.",
+            )
 
 
 _FLASH = re.compile(r"(?:SD[0-3]|CLK|CMD|SHD|SWP|SCS|SCK|SDO|SDI)(?:/.*)?")
@@ -437,6 +446,7 @@ def rp2040_pins(circuit: Circuit) -> Iterator[Problem]:
     for part in circuit.of_kind(Kind.CHIP):
         if not re.search(r"RP2040", part.symbol_name + part.value) or len(part.pins) < 50:
             continue
+        bare: list[tuple[Pin, Pin]] = []
         for pin in part.pins:
             name = clean(pin.name)
             if name == "TESTEN" and not circuit.is_ground(pin.net):
@@ -448,9 +458,13 @@ def rp2040_pins(circuit: Circuit) -> Iterator[Problem]:
                     if circuit.kind(p.part) in (Kind.CONNECTOR, Kind.PROTECTION)
                 ]
                 if direct:
-                    yield Problem(
-                        f"{pin.label} goes to {direct[0].part.ref} without a 27 Ω resistor.",
-                        (pin, direct[0]),
-                        fix="Put 27 Ω in series, close to the RP2040.",
-                        severity=INFO,
-                    )
+                    bare.append((pin, direct[0]))
+        if bare:
+            names = listed([f"pin {pin.number} ({pin.name})" for pin, _ in bare])
+            ends = listed(list(dict.fromkeys(end.part.ref for _, end in bare)))
+            yield Problem(
+                f"{part.ref} {names} {'goes' if len(bare) == 1 else 'go'} to {ends} without 27 Ω.",
+                tuple(pin for pair in bare for pin in pair),
+                fix="Put 27 Ω in series with each line, close to the RP2040.",
+                severity=INFO,
+            )

@@ -61,6 +61,8 @@ def missing_inductor(circuit: Circuit) -> Iterator[Problem]:
         ]
         if not switches or regulator.switch is not None or _POWER_MODULE.match(clean(part.value)):
             continue
+        if all(circuit.is_open(pin) for pin in regulator.inputs):
+            continue  # not wired yet
         nets = [net for switch in switches for net in circuit.joined(switch.net)]
         if any(_is_magnetic(circuit, pin) for net in nets for pin in net.pins):
             continue

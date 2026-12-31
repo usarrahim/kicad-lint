@@ -31,6 +31,8 @@ from kicad_lint.regulators import fixed_output, part_output
         ("AP63203WU-7", 3.3),
         ("AP63205WU", 5.0),
         ("R-78E5.0-0.5", 5.0),
+        ("OKI-78SR-3.3/1.5-W36-C", 3.3),
+        ("OKI-78SR-5_1.5-W36H-C", 5.0),
         ("NCP1117-3.3_SOT223", 3.3),
         ("TPS62132", 3.3),
         ("TPS62161DSG", 1.8),

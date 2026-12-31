@@ -74,7 +74,19 @@ def test_not_positive_supplies(name: str) -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["V-", "VEE", "-12V", "-5V", "VBAT-", "−5V", "Neg_Power", "PMOD_N12V", "VNEG", "H_PWR-IN-"],
+    [
+        "V-",
+        "VEE",
+        "-12V",
+        "-5V",
+        "VBAT-",
+        "−5V",
+        "Neg_Power",
+        "PMOD_N12V",
+        "VNEG",
+        "H_PWR-IN-",
+        "DRV_N5V",
+    ],
 )
 def test_negative(name: str) -> None:
     assert is_negative(name)
@@ -124,6 +136,8 @@ def test_pads() -> None:
         ("VDD_CORE", "power_in", False, True),
         ("VCAP_1", "power_in", False, False),
         ("V5", "power_in", True, True),
+        ("VDD_MPU_MON", "power_in", False, False),
+        ("VDDOTP", "power_in", False, False),
     ],
 )
 def test_supply_pins(name: str, kind: str, main: bool, any_supply: bool) -> None:

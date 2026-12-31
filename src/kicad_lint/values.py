@@ -41,6 +41,8 @@ def _tidy(text: str) -> str:
     text = text.replace("Â", "").replace("µ", "u").replace("μ", "u")
     text = text.replace("Ω", "ohm").replace("Ω", "ohm")
     text = re.sub(r"(?<![\d.,])(\d{1,3}),(\d{1,2})(?![\d,])", r"\1.\2", text)  # decimal comma
+    # The letter O for a zero: 1Ok, 1O0n.
+    text = re.sub(r"(?<=\d)O+(?=[kKMnpu\d])", lambda m: "0" * len(m[0]), text)
     text = _SPACED_UNIT.sub(r"\1", text)
     return _GLUED_TAIL.sub(r"\1 ", text)
 

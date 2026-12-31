@@ -1,6 +1,6 @@
 import pytest
 
-from circuits import circuit
+from circuits import circuit, design
 from kicad_lint.circuit import Circuit
 from kicad_lint.kinds import Kind
 
@@ -24,6 +24,14 @@ def test_knows_grounds_and_supplies() -> None:
         "AGND": (True, False),
         "3V3_EN": (False, False),
     }
+
+
+def test_a_power_symbol_with_an_unknown_name_is_ground_if_a_ground_pin_is_on_it() -> None:
+    drawn = design("U1 X VDD=+3V3 GND=FG\nU2 X VDD=+3V3 GND=SIGNAL\nR1 1k FG SIGNAL")
+    drawn.net("FG").power_names = frozenset({"FG"})
+    c = Circuit(drawn)
+    assert c.is_ground(drawn.net("FG"))
+    assert not c.is_ground(drawn.net("SIGNAL"))
 
 
 def test_unnamed_nets_get_their_role_from_the_pins() -> None:
@@ -149,6 +157,12 @@ def test_resistor_arrays_are_split() -> None:
 def test_array_with_a_common_pin() -> None:
     c = circuit("RN1 4.7k common=+3V3 R1=SDA R2=SCL")
     assert titles(net for net, _ in c.pulls(c.design.net("SDA"))) == {"+3V3"}
+
+
+def test_feed_through_capacitors_are_a_ferrite_and_capacitors() -> None:
+    c = circuit("C1 Device:C_Feedthrough!1uF 1=+3V3 2=GND 3=VDDA\nU1 X VDD=VDDA GND=GND")
+    assert titles(c.tied(c.design.net("VDDA"))) == {"VDDA", "+3V3"}
+    assert c.capacitors_to_ground([c.design.net("VDDA")])
 
 
 def test_only_single_diodes_have_a_direction() -> None:

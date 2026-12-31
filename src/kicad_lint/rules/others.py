@@ -37,6 +37,15 @@ def _differs(way: str, here: set[str]) -> bool:
     }[way]
 
 
+def _is_unpowered(circuit: Circuit, way: str, pins: list[Pin]) -> bool:
+    """An open supply or ground pin of a chip. ESD protection also works without its supply."""
+    return way == "connected" and any(
+        circuit.kind(pin.part) is Kind.CHIP
+        and (circuit.is_supply_pin(pin) or circuit.is_ground_pin(pin))
+        for pin in pins
+    )
+
+
 @rule("unusual-pin", "Pin connected differently from other boards", INFO)
 def unusual_pin(circuit: Circuit) -> Iterator[Problem]:
     """Nearly everybody connects this pin of the chip in another way."""
@@ -72,6 +81,6 @@ def unusual_pin(circuit: Circuit) -> Iterator[Problem]:
                 f"{part.ref} ({part.value}): {here}. {yes} of {count} other authors {others}.",
                 tuple(pins),
                 fix="Look the pin up in the datasheet.",
-                severity=WARNING if way == "supply" else INFO,
+                severity=WARNING if way == "supply" or _is_unpowered(circuit, way, pins) else INFO,
                 evidence=f"open-source boards of {count} authors with this chip",
             )

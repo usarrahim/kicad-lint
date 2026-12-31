@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 
 from .. import transistors
-from ..circuit import Circuit
+from ..circuit import Circuit, Element
 from ..finding import Problem
 from ..kinds import Kind
 from ..model import Net, Part, Pin
@@ -85,10 +85,15 @@ def _is_turned(circuit: Circuit, part: Part, found: dict[str, Pin]) -> bool:
     if transistors.side(part) == "p":
         if circuit.is_ground(low.net):
             return not circuit.is_ground(high.net)
+        if not circuit.is_supply(high.net) or circuit.is_supply(low.net):
+            return False
         # A P-channel MOSFET with its drain on the supply can be a protection against reversed
-        # polarity, but not with a coil at its source.
-        coil = bool(circuit.at(low.net, Kind.INDUCTOR))
-        return coil and circuit.is_supply(high.net) and not circuit.is_supply(low.net)
+        # polarity, but not with a coil at its source or a pull-up from the gate to the drain.
+        control = (found.get("G") or found["B"]).net
+        pulled = not circuit.is_rail(control) and any(
+            e.other(control) is high.net for e in circuit.at(control, Kind.RESISTOR)
+        )
+        return pulled or bool(circuit.at(low.net, Kind.INDUCTOR))
     return False
 
 
@@ -109,7 +114,10 @@ def reversed_transistor(circuit: Circuit) -> Iterator[Problem]:
         control = found.get("G") or found["B"]
         low, high = found.get("S") or found["E"], found.get("D") or found["C"]
         others = [pin.part for pin in circuit.pins(low.net) if pin.part is not part]
-        driven = any(circuit.kind(pin.part) is Kind.CHIP for pin in circuit.pins(control.net))
+        driven = any(
+            circuit.kind(pin.part) in (Kind.CHIP, Kind.TRANSISTOR) and pin.part is not part
+            for pin in circuit.pins(control.net)
+        )
         pulled_down = any(circuit.is_ground(end) for end, _ in circuit.pulls(control.net))
         if (
             circuit.is_open(low)
@@ -117,15 +125,18 @@ def reversed_transistor(circuit: Circuit) -> Iterator[Problem]:
             or not (driven or pulled_down)  # protection against reversed polarity
         ):
             continue
-        groups[part.value, id(high.net)].append((high, low))
+        rail = low.net if circuit.is_ground(low.net) else high.net
+        groups[part.value, id(rail)].append((high, low))
     for (value, _), pairs in groups.items():
-        high, low = pairs[0]
-        fet = clean(high.name).startswith("D")
+        fet = clean(pairs[0][0].name).startswith("D")
         upper, lower = ("drain", "source") if fet else ("collector", "emitter")
-        ends = listed(list(dict.fromkeys(pin.net.title for _, pin in pairs)))
+        above, below = (
+            listed(list(dict.fromkeys(pin.net.title for pin in side)))
+            for side in zip(*pairs, strict=True)
+        )
         yield Problem(
             f"{listed([pin.part.ref for pin, _ in pairs])} ({value}): the {upper} is on"
-            f" {high.net.title} and the {lower} on {ends}. "
+            f" {above} and the {lower} on {below}. "
             + (
                 "The diode inside the transistor conducts all the time."
                 if fet
@@ -134,6 +145,74 @@ def reversed_transistor(circuit: Circuit) -> Iterator[Problem]:
             tuple(pin for pair in pairs for pin in pair),
             fix=f"Swap the {upper} and the {lower}.",
         )
+
+
+@rule("polarity-protection", "Protection against reversed polarity the wrong way round", ERROR)
+def polarity_protection(circuit: Circuit) -> Iterator[Problem]:
+    """A P-channel MOSFET behind the input has its source at the input instead of its drain."""
+
+    def passes(element: Element) -> bool:
+        shunt = element.kind is Kind.RESISTOR and (element.value or 1000) <= 1
+        return shunt or element.kind in (Kind.JUMPER, Kind.SWITCH) or circuit.is_tie(element)
+
+    for part in circuit.of_kind(Kind.TRANSISTOR):
+        found = transistors.roles(part)
+        if "G" not in found or transistors.side(part) != "p":
+            continue
+        usual = transistors.usual_order(part)
+        if usual and usual[0] != "".join(sorted(found, key=lambda role: found[role].number)):
+            continue  # wrong-pinout has looked at it
+        gate, source, drain = (found[role] for role in "GSD")
+        if not _is_always_on(circuit, gate.net, source.net):
+            continue
+        before, behind = (
+            [
+                pin
+                for net in circuit.reach(end.net, passes)
+                for pin in circuit.pins(net)
+                if pin.part is not part
+            ]
+            for end in (source, drain)
+        )
+        users = [pin for pin in behind if _uses_power(circuit, pin)]
+        if (
+            any(circuit.kind(pin.part) in _INPUTS for pin in before)
+            and not any(_uses_power(circuit, pin) for pin in before)
+            and not any(_gives_power(circuit, pin) for pin in behind)
+            and users
+        ):
+            yield Problem(
+                f"{part.ref} ({part.value}) does not protect against reversed polarity: its source"
+                f" is at the input {source.net.title}, so the diode inside it conducts when the"
+                " input is reversed.",
+                (source, drain),
+                fix="Swap source and drain: the drain belongs to the input.",
+            )
+
+
+_INPUTS = (Kind.CONNECTOR, Kind.BATTERY, Kind.MODULE)
+
+
+def _is_always_on(circuit: Circuit, gate: Net, source: Net) -> bool:
+    """Nothing but a resistor to ground, and maybe a Zener diode, at the gate."""
+    if circuit.is_ground(gate):
+        return True
+    kinds = {circuit.kind(pin.part) for pin in circuit.pins(gate)}
+    ends = [e.other(gate) for e in circuit.at(gate, Kind.RESISTOR)]
+    return (
+        kinds <= {Kind.TRANSISTOR, Kind.RESISTOR, Kind.ZENER, Kind.TVS, Kind.TEST_POINT}
+        and all(circuit.is_ground(end) or end is source for end in ends)
+        and any(circuit.is_ground(end) for end in ends)
+    )
+
+
+def _uses_power(circuit: Circuit, pin: Pin) -> bool:
+    needs = circuit.is_supply_pin(pin) or pin.kind == "power_in"
+    return circuit.kind(pin.part) is Kind.CHIP and needs
+
+
+def _gives_power(circuit: Circuit, pin: Pin) -> bool:
+    return circuit.kind(pin.part) in _INPUTS or pin.kind in ("power_out", "output")
 
 
 _NAMES = {

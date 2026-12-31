@@ -410,6 +410,8 @@ def _connect_symbol(
     value = say(fields.get("Value", ""))
     part = None
     if not virtual:
+        if "${" in value:  # a variable that only the simulator knows
+            value = symbol.lib_id.rpartition(":")[2]
         part = _part_for(here, symbol, library, state, ref, unit, value, fields)
 
     letter = ref + _unit_letter(unit) if library.unit_count > 1 else ref

@@ -58,6 +58,16 @@ C2 10uF BAT+ GND
 LAMP = SUPPLY + "U2 MCU_ST:STM32G030F6 VDD=+3V3 VSS=GND PA0=PWM\nR3 1k PWM $b\nR4 47 +5V $load\n"
 
 
+# A sensor on a battery, behind a P-channel MOSFET.
+PROTECTED = """
+J1 Conn_01x02 1=BATT_IN 2=GND
+Q1 AO3401A@SOT-23 {}
+C1 10uF VBAT GND
+U1 SHT31 VDD=VBAT VSS=GND
+{}
+"""
+
+
 def esp32(en: str = "EN", io12: str = "", io34: str = "", sd2: str = "") -> str:
     return ESP32.format(en, io12, io34).replace("!sd2", sd2) + ESP32_ENABLE
 
@@ -109,12 +119,12 @@ CASES: dict[str, tuple[str, str, str, str]] = {
     ),
     "missing-decoupling": (
         "warning",
-        "No capacitor on VDDA, the supply of U2.",
+        "No capacitor from VDDA, the supply of U2, to ground.",
         SUPPLY + "U2 ADS1115 VDD=VDDA GND=GND\nR1 10 +3V3 VDDA",
         SUPPLY + "U2 ADS1115 VDD=VDDA GND=GND\nR1 10 +3V3 VDDA\nC3 100nF VDDA GND",
     ),
     "split-ground": (
-        "error",
+        "warning",
         "AGND and GND are never connected, but U2 uses both.",
         SUPPLY + "U2 ADS1256 DVDD=+3V3 AGND=AGND DGND=GND",
         SUPPLY + "U2 ADS1256 DVDD=+3V3 AGND=AGND DGND=GND\nNT1 tie AGND GND",
@@ -246,6 +256,12 @@ CASES: dict[str, tuple[str, str, str, str]] = {
         "Q1 (AO3400A): the drain is on GND and the source on Net-(load). The diode inside",
         LAMP + "Q1 AO3400A@SOT-23 G=PWM S=$load D=GND",
         LAMP + "Q1 AO3400A@SOT-23 G=PWM S=GND D=$load",
+    ),
+    "polarity-protection": (
+        "error",
+        "Q1 (AO3401A) does not protect against reversed polarity: its source is at the input",
+        PROTECTED.format("G=GND S=BATT_IN D=VBAT", ""),
+        PROTECTED.format("G=GND S=VBAT D=BATT_IN", ""),
     ),
     "wrong-transistor": (
         "error",
@@ -439,6 +455,13 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
     ),
     (
         "swapped-supply",
+        "both the wrong way round",
+        "error",
+        "U2 is connected the wrong way round: pin 2 (VSS) is on +3V3, and pin 1 (VDD) on GND.",
+        SUPPLY + "U2 SHT31 VDD=GND VSS=+3V3",
+    ),
+    (
+        "swapped-supply",
         "motor driver with a logic supply called VSS",
         None,
         "",
@@ -520,7 +543,7 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "missing-decoupling",
         "addressable LEDs",
         "info",
-        "No capacitor on VLED",
+        "No capacitor from VLED",
         SUPPLY + "R1 1 +5V VLED\nD1 WS2812B VDD=VLED GND=GND DIN=A DOUT=",
     ),
     (
@@ -966,7 +989,7 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "esp32-input-only",
         "switch without a pull-up",
         "error",
-        "U2 pin 6 (IO34) reads a switch, but it has no pull-up",
+        "U2 pin 6 (IO34) reads a switch without a pull-up resistor.",
         esp32(io34="BUTTON") + "SW1 button BUTTON GND",
     ),
     (
@@ -987,7 +1010,7 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "rp2040-pins",
         "USB without series resistors",
         "info",
-        "U2 pin 4 (USB_DP) goes to J3 without a 27 Ω resistor.",
+        "U2 pin 4 (USB_DP) goes to J3 without 27 Ω.",
         rp2040(plus="USB+", extra="J3 USB_A VBUS=+5V D+=USB+ D-= GND=GND"),
     ),
     (
@@ -1125,6 +1148,265 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         None,
         "",
         LAMP + "Q1 IRF540N G=PWM D=$load S=GND\nR5 10k PWM +12V\nJ2 Conn_01x02 1=+12V 2=GND",
+    ),
+    (
+        "no-supply",
+        "a chip does not feed itself",
+        None,
+        "",
+        "U1 MCU_ST:STM32G030F6 VDD=+3V3 VBAT:power_in=$bat VSS=GND\nC1 100nF $bat GND\n"
+        "U2 SHT31 VDD=+3V3 GND=GND",
+    ),
+    (
+        "no-supply",
+        "fed from a reference through 10 kΩ",
+        None,
+        "",
+        SUPPLY + "U3 REF3033 IN=+5V OUT:power_out=$ref GND=GND\nR1 10k $ref $vdd\n"
+        "U2 SHT31 VDD=$vdd GND=GND\nC3 100nF $vdd GND",
+    ),
+    (
+        "no-supply",
+        "charger that is fed at another pin",
+        None,
+        "",
+        SUPPLY + "U2 MAX77757 CHGIN:power_in=+5V SYS:power_out= VDD:power_in=$own GND=GND\n"
+        "C3 1uF $own GND",
+    ),
+    (
+        "no-supply",
+        "the most similar rail",
+        "error",
+        "Nothing feeds +3.3VA, the supply of U2. There is also +3V3A, which has a source.",
+        SUPPLY + "FB1 600R +3V3 +3V3A\nU2 ADS1115 VDD=+3.3VA GND=GND\nC3 100nF +3.3VA GND",
+    ),
+    (
+        "no-supply",
+        "capacitor in series with the supply pin",
+        "error",
+        "Only C3 leads to +3V3, and no direct current gets through.",
+        SUPPLY + "C3 100nF +3V3 $vdd\nU2 SHT31 VDD=$vdd GND=GND",
+    ),
+    (
+        "swapped-supply",
+        "ground pin of an ESD protection",
+        "error",
+        "D3 pin 2 (GND) is a ground pin, but it is on +5V.",
+        SUPPLY + "D3 Power_Protection:USBLC6-2SC6 I/O1=D+ GND=+5V I/O2=D- I/O2=D- VBUS=+5V I/O1=D+",
+    ),
+    (
+        "swapped-supply",
+        "single diode between two signals",
+        None,
+        "",
+        SUPPLY + "D1 Power_Protection:TVS1400DRV IN=SENSE+ GND=SENSE-\nR1 1k SENSE+ SENSE-",
+    ),
+    (
+        "swapped-supply",
+        "negative regulator that makes a positive voltage",
+        None,
+        "",
+        "J1 Conn_01x02 1=$low 2=VCC\nU1 MC7905 GND=VCC VI=$low VO=GND\n"
+        "C1 1uF VCC $low\nC2 1uF VCC GND",
+    ),
+    (
+        "regulator-capacitors",
+        "one finding for a net",
+        "warning",
+        "No capacitor at the input of U1 and U3 (AMS1117-3.3).",
+        SUPPLY.replace("C1 10uF +5V GND", "")
+        + "U3 AMS1117-3.3 GND=GND VO=+3V3A VI=+5V\nC3 22uF +3V3A GND",
+    ),
+    (
+        "missing-decoupling",
+        "two rails of one chip",
+        "warning",
+        "No capacitor from VDDA and VDDD, supplies of U2, to ground.",
+        SUPPLY + "U2 ADS1256 AVDD=VDDA DVDD=VDDD GND=GND\nR1 10 +3V3 VDDA\nR2 10 +3V3 VDDD",
+    ),
+    (
+        "missing-decoupling",
+        "simulation",
+        None,
+        "",
+        "V1 Simulation_SPICE:VDC 1=+5V 2=GND\nU1 OPA2134 V+=+5V V-=GND +:input=IN -:input=OUT",
+    ),
+    (
+        "missing-decoupling",
+        "real board with symbols for a simulation",
+        "warning",
+        "No capacitor from VDDA, the supply of U2, to ground.",
+        SUPPLY + "U2 ADS1115 VDD=VDDA GND=GND\nR1 pspice:R!10 +3V3 VDDA",
+    ),
+    (
+        "missing-decoupling",
+        "feed-through capacitor",
+        None,
+        "",
+        SUPPLY + "C3 Device:C_Feedthrough!1uF 1=+3V3 2=GND 3=VDDA\nU2 ADS1115 VDD=VDDA GND=GND",
+    ),
+    (
+        "split-ground",
+        "joined inside a module",
+        None,
+        "",
+        SUPPLY + "U2 ADS1256 DVDD=+3V3 AGND=AGND DGND=GND\nU3 lib:ESP32-DevKitC GND=GND GND=AGND",
+    ),
+    (
+        "split-ground",
+        "pin that can be something else",
+        None,
+        "",
+        SUPPLY + "U2 X VDD=+3V3 GND=GND CANL/GND=AGND\nR2 1k SIG AGND",
+    ),
+    (
+        "swapped-lines",
+        "symbol that has one name twice",
+        None,
+        "",
+        SUPPLY + "U2 IMXRT USB1_DN= USB1_DP= USB2_DP=USB_N USB2_DP=USB_P VDD=+3V3 VSS=GND\n"
+        "U3 HUB USB2_D_N=USB_N USB2_D_P=USB_P VDD=+3V3 VSS=GND",
+    ),
+    (
+        "swapped-uart",
+        "transceiver for the K line",
+        None,
+        "",
+        MCU.format("USART1_TX:output=TX") + "U3 L9637 TX:input=TX RX:output= K= VCC=+3V3 GND=GND",
+    ),
+    (
+        "i2c-pull-up",
+        "chip with pull-ups of its own",
+        None,
+        "",
+        MCU.format("PB6=SCL PB7=SDA") + f"U3 SHT31 {SENSOR} SDA=SDA SCL=SCL\n"
+        "U4 TPD12S016 VCCA=+3V3 GND=GND SDA_A=SDA SCL_A=SCL LS_OE= CT_HPD=",
+    ),
+    (
+        "open-drain",
+        "one finding for a chip",
+        "warning",
+        "U3 pin 3 (Y1) and pin 4 (Y2) can only pull low, and nothing pulls A and B up.",
+        SUPPLY + "U3 SN74LVC2G07 VCC=+3V3 GND=GND Y1:open_collector=A Y2:open_collector=B\n"
+        "U2 X VDD=+3V3 VSS=GND IN1:input=A IN2:input=B",
+    ),
+    (
+        "floating-input",
+        "pins that are no inputs",
+        None,
+        "",
+        SUPPLY + "U2 SN74LVC1G14 NC:input= A:input=IN GND=GND Y:output= VCC=+3V3\n"
+        "U3 CD4060BE (PHI)O:input= VDD=+3V3 VSS=GND RST:input=GND\nR1 1k +3V3 IN",
+    ),
+    (
+        "led-resistor",
+        "current source",
+        None,
+        "",
+        SUPPLY + "LED1 red +5V $k\nQ1 MMBT3904 B=$b E=$e C=$k\nR3 1k +3V3 $b\nR4 100 $e GND",
+    ),
+    (
+        "reversed-polarity",
+        "photodiode",
+        None,
+        "",
+        SUPPLY + "D1 Device:LED!Photodiode $a +3V3\nR1 10k $a GND",
+    ),
+    (
+        "missing-inductor",
+        "converter that is not wired yet",
+        None,
+        "",
+        SUPPLY + "U2 TPS54202 GND= SW= VIN= FB= EN= BOOT=",
+    ),
+    (
+        "esp32-enable",
+        "pull-up to a rail that is shorted to ground",
+        None,
+        "",
+        (ESP32.format("EN", "", "") + ESP32_ENABLE).replace("+3V3 EN", "GND|+3V3 EN"),
+    ),
+    (
+        "supply-voltage",
+        "equal parts with other values",
+        "warning",
+        "D1 and D2 (WS2812B) get 3.3 V at VDD, but at least 3.5 V is needed.",
+        SUPPLY + "D1 LED:WS2812B!STATUS VDD=+3V3 VSS=GND DIN=IN DOUT:output=B\n"
+        "D2 LED:WS2812B!COMMS VDD=+3V3 VSS=GND DIN=B DOUT:output=\nR1 330 IN $x",
+    ),
+    (
+        "rp2040-pins",
+        "both USB lines",
+        "info",
+        "U2 pin 4 (USB_DP) and pin 5 (USB_DM) go to J2 without 27 Ω.",
+        rp2040(plus="D+").replace("USB_DM=$dm", "USB_DM=D-"),
+    ),
+    (
+        "unusual-pin",
+        "open ground pin",
+        "warning",
+        "U3 (BME280): pin 3 (GND) is open.",
+        SUPPLY + "U3 BME280 VDD=+3V3 VDDIO=+3V3 GND= SDI=A SCK=B SDO=GND CSB=+3V3\n"
+        "R1 10k +3V3 A\nR2 10k +3V3 B",
+    ),
+    (
+        "wrong-pinout",
+        "footprint from Eagle",
+        None,
+        "",
+        LAMP + "Q1 board-eagle-import:PMOSSOT23!FDN340P@board:SOT-23 D=$load S=+5V G=PWM",
+    ),
+    (
+        "wrong-pinout",
+        "P-channel MOSFET with drain and source swapped in the symbol",
+        None,
+        "",
+        LAMP + "Q1 BSS84@SOT-23 G=$g D=+5V S=$load\nR5 10k +5V $g\nQ2 AO3400A G=PWM S=GND D=$g",
+    ),
+    (
+        "reversed-transistor",
+        "P-channel switch",
+        "error",
+        "Q1 (AO3401A): the drain is on +5V and the source on Net-(load).",
+        LAMP.replace("R4 47 +5V $load", "R4 47 $load GND")
+        + "Q1 AO3401A@SOT-23 G=$g S=$load D=+5V\nR5 10k +5V $g\nQ2 AO3400A@SOT-23 G=PWM S=GND D=$g",
+    ),
+    (
+        "polarity-protection",
+        "slow start",
+        None,
+        "",
+        PROTECTED.format("G=$g S=BATT_IN D=VBAT", "R1 100k $g GND\nC5 100nF BATT_IN $g"),
+    ),
+    (
+        "polarity-protection",
+        "switch that a controller drives",
+        None,
+        "",
+        PROTECTED.format("G=$g S=BATT_IN D=VBAT", "R1 100k $g GND\nR2 1k $g POWER_ON"),
+    ),
+    (
+        "polarity-protection",
+        "behind a fuse, with a resistor and a Zener diode at the gate",
+        "error",
+        "Q1 (AO3401A) does not protect against reversed polarity: its source is at the input",
+        PROTECTED.format("G=$g S=$fused D=VBAT", "F1 1A BATT_IN $fused\nR1 100k $g GND\n")
+        + "D1 Device:D_Zener!10V $g $fused",
+    ),
+    (
+        "polarity-protection",
+        "chip in front of the transistor",
+        None,
+        "",
+        PROTECTED.format("G=GND S=BATT_IN D=VBAT", "U3 SHT31 VDD=BATT_IN VSS=GND"),
+    ),
+    (
+        "polarity-protection",
+        "output for another board",
+        None,
+        "",
+        SUPPLY + "J2 Conn_01x02 1=OUT 2=GND\nQ1 AO3401A@SOT-23 G=GND S=OUT D=+3V3\n"
+        "U2 SHT31 VDD=+3V3 VSS=GND",
     ),
 ]
 

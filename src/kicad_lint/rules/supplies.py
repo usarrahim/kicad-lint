@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from difflib import SequenceMatcher
 
-from ..circuit import Circuit
-from ..finding import Problem
+from ..circuit import Circuit, Element
+from ..finding import Problem, Severity
 from ..kinds import Kind
 from ..model import Net, Part, Pin
 from ..names import clean, is_ground, rail_voltage
@@ -55,56 +56,93 @@ def _feeds(circuit: Circuit, pin: Pin) -> bool:
         return not (circuit.is_supply_pin(pin) or pin.kind in ("input", "power_in", "no_connect"))
     if kind is Kind.RESISTOR:
         value = circuit.value(pin.part)
-        return value is None or value <= 10_000
+        if value is None or value <= 1000:
+            return True
+        # Most resistors with more ohms are pull-ups. Some filter the supply of a small chip.
+        others = [other.net for other in pin.part.pins if other.net is not pin.net]
+        return value <= 10_000 and any(_brings_power(circuit, net) for net in others)
     return False
+
+
+def _brings_power(circuit: Circuit, net: Net) -> bool:
+    return circuit.is_supply(net) or any(
+        pin.kind == "power_out" or circuit.kind(pin.part) in (Kind.DIODE, Kind.BATTERY)
+        for pin in circuit.pins(net)
+    )
+
+
+# The input of a regulator inside a chip. The pins VDD, DVDD or GVDD of such a chip are outputs.
+_INNER_INPUT = re.compile(r"V?REG_?IN|P(?:VDD|VCC)\d?|VM[AB]?|VMOT|(?:CHG|DC|AC|USB)_?IN")
 
 
 @rule("no-supply", "Chip on a rail that nothing feeds", ERROR)
 def no_supply(circuit: Circuit) -> Iterator[Problem]:
     """A chip takes its supply from a rail, but nothing on that rail can deliver it."""
-    fed: dict[int, bool] = {}
+    feeders: dict[int, list[Pin]] = {}
 
-    def is_fed(net: Net) -> bool:
-        if id(net) not in fed:
+    def is_fed(net: Net, user: Part | None = None) -> bool:
+        if id(net) not in feeders:
             group = circuit.tied(net)
-            answer = any(_feeds(circuit, pin) for member in group for pin in member.pins)
-            fed.update((id(member), answer) for member in group)
-        return fed[id(net)]
+            found = [pin for member in group for pin in member.pins if _feeds(circuit, pin)]
+            feeders.update((id(member), found) for member in group)
+        # The battery pin of a charger is a source, but no chip feeds its own supply pins.
+        return any(pin.part is not user or pin.kind != "power_in" for pin in feeders[id(net)])
 
     hungry: dict[int, list[Pin]] = defaultdict(list)
     powered = 0
     for part in circuit.of_kind(Kind.CHIP):
         pins = [pin for pin in circuit.supply_pins(part) if not circuit.is_ground(pin.net)]
+        wired = [pin for pin in part.pins if not circuit.is_open(pin)]
+        inner = [pin for pin in wired if _INNER_INPUT.fullmatch(clean(pin.name))]
         others = [
             pin
-            for pin in part.pins
-            if (circuit.is_supply_pin(pin) or clean(pin.name) == "BIAS")
-            and not circuit.is_open(pin)
+            for pin in wired
+            if circuit.is_supply_pin(pin) or re.fullmatch(r"BIAS|V?BATT?", clean(pin.name))
         ]
-        if any(is_fed(pin.net) for pin in (*pins, *others)):
+        if any(is_fed(pin.net, part) for pin in (*pins, *inner, *others)):
             powered += 1
         elif pins:
-            hungry[id(pins[0].net)].append(pins[0])
+            pin = next(iter(inner), pins[0])
+            hungry[id(pin.net)].append(pin)
     if not powered:
         return  # a sheet of a larger design
     for users in hungry.values():
         net = users[0].net
-        volts = circuit.voltage(net)
-        twin = next(
-            (
-                other.title
-                for other in circuit.design.nets
-                if volts and other is not net and circuit.voltage(other) == volts and is_fed(other)
-            ),
-            None,
+        text = f"Nothing feeds {net.title}, the supply of {listed([p.part.ref for p in users])}."
+        fix = f"Connect {net.title} to its source."
+        twin = _twin(circuit, net, is_fed)
+        blocked = next(
+            (e for e in circuit.at(net, Kind.CAPACITOR) if circuit.is_supply(e.other(net))), None
         )
-        who = listed([pin.part.ref for pin in users])
-        yield Problem(
-            f"Nothing feeds {net.title}, the supply of {who}."
-            + (f" There is also {twin}, which has a source." if twin else ""),
-            (net, *users),
-            fix=f"Connect {net.title} to {twin or 'its source'}.",
-        )
+        if blocked:
+            rail = blocked.other(net).title
+            text += f" Only {blocked.part.ref} leads to {rail}, and no direct current gets through."
+            fix = (
+                f"Connect {users[0].label} to {rail}, and {blocked.part.ref} from there to ground."
+            )
+        elif twin:
+            text += f" There is also {twin.title}, which has a source."
+            fix = f"Connect {net.title} to {twin.title}."
+        yield Problem(text, (net, *users), fix=fix)
+
+
+def _twin(circuit: Circuit, net: Net, is_fed: Callable[[Net], bool]) -> Net | None:
+    """A rail with a source, the same voltage and a similar name: 3V3 and +3.3V."""
+    volts = circuit.voltage(net)
+    name = net.title.rpartition("/")[2]
+    twins = [
+        other
+        for other in circuit.design.nets
+        if volts
+        and other is not net
+        and any(rail_voltage(text) == volts for text in other.power_names | other.labels)
+        and is_fed(other)
+    ]
+
+    def likeness(other: Net) -> float:
+        return SequenceMatcher(None, name, other.title.rpartition("/")[2]).ratio()
+
+    return max(twins, key=likeness, default=None)
 
 
 @rule("shorted-rails", "Two rails drawn as one net", ERROR)
@@ -123,7 +161,31 @@ def shorted_rails(circuit: Circuit) -> Iterator[Problem]:
 @rule("swapped-supply", "Supply pin on ground or ground pin on a supply", ERROR)
 def swapped_supply(circuit: Circuit) -> Iterator[Problem]:
     """The supply pin of a chip is on ground, or its ground pin is on a supply rail."""
+    # A negative regulator can make a positive voltage: its output is on ground then.
+    lifted = {
+        id(regulator.part)
+        for regulator in circuit.regulators
+        if any(circuit.is_ground(net) for net in regulator.outputs)
+    }
+    for part in circuit.of_kind(Kind.PROTECTION):
+        if len({pin.name for pin in part.pins if not is_ground(pin.name)}) < 2:
+            continue  # a single diode can sit between two signals
+        for pin in part.pins:
+            if (
+                is_ground(pin.name)
+                and not circuit.is_open(pin)
+                and not circuit.is_ground(pin.net)
+                and not circuit.is_negative(pin.net)
+            ):
+                yield Problem(
+                    f"{pin.label} is a ground pin, but it is on {pin.net.title}.",
+                    (pin,),
+                    fix="Connect it to ground.",
+                )
+                break
     for part in circuit.of_kind(Kind.CHIP, Kind.MODULE):
+        if id(part) in lifted:
+            continue
         grounds = [pin for pin in part.pins if is_ground(pin.name) and not circuit.is_open(pin)]
         names = {clean(pin.name) for pin in part.pins}
         if {"GND", "VS", "VSS"} <= names:  # the motor drivers of ST call the logic supply VSS
@@ -131,21 +193,30 @@ def swapped_supply(circuit: Circuit) -> Iterator[Problem]:
         supplies = circuit.supply_pins(part)
         high = [p for p in grounds if circuit.is_supply(p.net) and not circuit.shorted_names(p.net)]
         low = [p for p in supplies if circuit.is_ground(p.net) and not circuit.shorted_names(p.net)]
-        if high:
+        if len(low) < len(supplies):
+            low = []
+        if high and low:
+            yield Problem(
+                f"{part.ref} is connected the wrong way round: pin {high[0].number}"
+                f" ({high[0].name}) is on {high[0].net.title}, and pin {low[0].number}"
+                f" ({low[0].name}) on {low[0].net.title}.",
+                (high[0], low[0]),
+                fix="Swap the supply and the ground.",
+            )
+        elif high:
             pin = high[0]
             yield Problem(
                 f"{pin.label} is a ground pin, but it is on {pin.net.title}.",
                 (pin,),
                 fix="Connect it to ground.",
             )
-        if low and len(low) == len(supplies):
+        elif low and (not grounds or any(low[0].net is ground.net for ground in grounds)):
             pin = low[0]
-            if high or not grounds or any(pin.net is ground.net for ground in grounds):
-                yield Problem(
-                    f"{pin.label} is a supply pin, but it is on {pin.net.title}.",
-                    (pin,),
-                    fix="Connect it to the supply rail of the chip.",
-                )
+            yield Problem(
+                f"{pin.label} is a supply pin, but it is on {pin.net.title}.",
+                (pin,),
+                fix="Connect it to the supply rail of the chip.",
+            )
 
 
 @rule("regulator-voltage", "Fixed regulator on a rail with another voltage", ERROR)
@@ -188,6 +259,11 @@ _LED_DRIVER = re.compile(r"led.?driver", re.IGNORECASE)
 @rule("regulator-capacitors", "Regulator without an input or output capacitor", ERROR)
 def regulator_capacitors(circuit: Circuit) -> Iterator[Problem]:
     """A regulator has no capacitor at its input or output."""
+    found: dict[tuple[str, int, Severity], tuple[Net, list[Part]]] = {}
+
+    def note(side: str, net: Net, severity: Severity, part: Part) -> None:
+        found.setdefault((side, id(net), severity), (net, []))[1].append(part)
+
     for regulator in circuit.regulators:
         part = regulator.part
         if part.symbol.startswith("Converter_DCDC") or _ENCAPSULATED.match(part.value.upper()):
@@ -207,25 +283,31 @@ def regulator_capacitors(circuit: Circuit) -> Iterator[Problem]:
         for net in regulator.outputs:
             sensed = any(e.value and e.value < 100 for e in circuit.at(net, Kind.RESISTOR))
             if bare(net) and not (sensed and regulator.feedback) and not lights:  # current sources
-                yield Problem(
-                    f"No capacitor at the output of {part.ref} ({part.value}).",
-                    (part, net),
-                    fix="Add the output capacitor that its datasheet asks for, close to the pin.",
-                    severity=WARNING if classic or regulator.fixed is None else ERROR,
-                )
+                note("output", net, WARNING if classic or regulator.fixed is None else ERROR, part)
         for net in {id(pin.net): pin.net for pin in regulator.inputs}.values():
             if bare(net):
-                yield Problem(
-                    f"No capacitor at the input of {part.ref} ({part.value}).",
-                    (part, net),
-                    fix="Add the input capacitor that its datasheet asks for, close to the pin.",
-                    severity=WARNING,
-                )
+                note("input", net, WARNING, part)
+    for (side, _, severity), (net, parts) in found.items():
+        values = {part.value for part in parts}
+        who = listed([part.ref for part in parts])
+        name = f" ({values.pop()})" if len(values) == 1 else ""
+        yield Problem(
+            f"No capacitor at the {side} of {who}{name}.",
+            (*parts, net),
+            fix=f"Add the {side} capacitor that the datasheet asks for, close to the pin.",
+            severity=severity,
+        )
+
+
+# Symbols for a simulation. People use pspice:CAP and the like also for real boards.
+_IDEAL_SOURCE = re.compile(r"[VI](?:DC|SIN|PULSE|EXP|PWL|AM|SFFM|TRNOISE|TRRANDOM|SOURCE)")
 
 
 @rule("missing-decoupling", "Chip without a decoupling capacitor", WARNING)
 def missing_decoupling(circuit: Circuit) -> Iterator[Problem]:
     """No capacitor to ground on the supply net of a chip."""
+    if any(_IDEAL_SOURCE.fullmatch(part.symbol_name) for part in circuit.parts):
+        return  # a simulation
     makers = {id(regulator.part) for regulator in circuit.regulators}
     bare: dict[int, list[Pin]] = defaultdict(list)
     for part in circuit.of_kind(Kind.CHIP):
@@ -249,49 +331,74 @@ def missing_decoupling(circuit: Circuit) -> Iterator[Problem]:
             if any(circuit.kind(p.part) is Kind.MODULE for member in group for p in member.pins):
                 continue  # boards such as an Arduino bring their own capacitors
             bare[id(net)].append(pin)
+    groups: dict[tuple[int, ...], list[list[Pin]]] = defaultdict(list)
     for pins in bare.values():
-        users = list({id(pin.part): pin.part for pin in pins}.values())
+        groups[tuple(dict.fromkeys(id(pin.part) for pin in pins))].append(pins)
+    for rails in groups.values():
+        users = list({id(pin.part): pin.part for pin in rails[0]}.values())
         lights = all(_SMART_LED.search(f"{part.symbol_name} {part.value}") for part in users)
-        who = listed([part.ref for part in users])
+        nets = listed([pins[0].net.title for pins in rails])
+        role = "the supply" if len(rails) == 1 else "supplies"
         yield Problem(
-            f"No capacitor on {pins[0].net.title}, the supply of {who}.",
-            (*pins,),
+            f"No capacitor from {nets}, {role} of {listed([p.ref for p in users])}, to ground.",
+            tuple(pin for pins in rails for pin in pins),
             fix="Place 100 nF from each supply pin to ground, right next to the pin.",
             severity=INFO if lights else None,
         )
 
 
 _ISOLATED = re.compile(r"isolat|opto|\bpoe\b|power over ethernet")
-_SIDE = re.compile(r"(?:GND|VSS)[_-]?(?:[12AB]|ISO|S|P|O|IN|OUT|I)$|ISO|^0V$|^[SP]GND$")
-_FRAME = re.compile(r"SHIELD|CHASSIS|EARTH|SHELL|\bPE\b|CHGND|FGND|FRAME|CASE|RET|RTN|POE")
+# PD_GND is the anode of a photodiode.
+_SIDE = re.compile(r"(?:GND|VSS)[_-]?(?:[12AB]|ISO|S|P|O|IN|OUT|I)$|ISO|^0V$|^(?:S|P|PD_)GND$")
+_FRAME = re.compile(r"SHIELD|CHASSIS|EARTH|SHELL|\bPE\b|CHGND|FGND|FRAME|CASE|RET|RTN|POE|ISO")
 
 
-@rule("split-ground", "Two grounds that are never connected", ERROR)
+def _joins_grounds(circuit: Circuit, element: Element) -> bool:
+    return (
+        circuit.is_tie(element)
+        or element.kind in (Kind.INDUCTOR, Kind.JUMPER, Kind.SWITCH)
+        or (element.kind is Kind.RESISTOR and (element.value is None or element.value <= 100))
+    )
+
+
+def _ground_groups(circuit: Circuit) -> Callable[[Net], int]:
+    """Gives grounds that are connected somewhere the same number."""
+    parent: dict[int, int] = {}
+
+    def group(net: Net | int) -> int:
+        key = net if isinstance(net, int) else id(net)
+        while parent.setdefault(key, key) != key:
+            key = parent[key]
+        return key
+
+    for part in circuit.design.parts:
+        if circuit.kind(part) is Kind.MODULE:  # joins its ground pins
+            nets = [pin.net for pin in part.pins if circuit.is_ground(pin.net)]
+        else:  # parts that are not fitted show that somebody has thought of it
+            nets = []
+            for element in circuit.split(part):
+                if _joins_grounds(circuit, element):
+                    parent[group(element.a.net)] = group(element.b.net)
+        for net in nets[1:]:
+            parent[group(net)] = group(nets[0])
+    return group
+
+
+@rule("split-ground", "Two grounds that are never connected", WARNING)
 def split_ground(circuit: Circuit) -> Iterator[Problem]:
     """A chip uses two grounds that are not connected anywhere."""
-    group_of: dict[int, int] = {}
-    for index, net in enumerate(circuit.design.nets):
-        if id(net) in group_of or not circuit.is_ground(net):
-            continue
-        for member in circuit.reach(
-            net,
-            lambda e: (
-                circuit.is_tie(e)
-                or e.kind in (Kind.INDUCTOR, Kind.JUMPER, Kind.SWITCH)
-                or (e.kind is Kind.RESISTOR and (e.value is None or e.value <= 100))
-            ),
-            stop_at_rails=False,
-        ):
-            group_of[id(member)] = index
+    group = _ground_groups(circuit)
     told = set()
     for part in circuit.of_kind(Kind.CHIP):
         if _ISOLATED.search(f"{part.description} {part.keywords}".lower()):
             continue
         pins: dict[int, Pin] = {}
         for pin in part.pins:
-            # Lattice wants the ground of the PLL to be connected inside the chip only.
-            if is_ground(pin.name) and "PLL" not in clean(pin.name) and id(pin.net) in group_of:
-                pins.setdefault(group_of[id(pin.net)], pin)
+            name = clean(pin.name)
+            # Lattice wants the ground of the PLL to be connected inside the chip only. A slash
+            # means that the pin can be something else.
+            if is_ground(name) and circuit.is_ground(pin.net) and not re.search(r"PLL|/", name):
+                pins.setdefault(group(pin.net), pin)
         key = tuple(sorted(pins))
         if len(pins) < 2 or key in told:
             continue
