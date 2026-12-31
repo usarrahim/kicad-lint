@@ -216,7 +216,6 @@ def _symbol(node: Node) -> Symbol:
         for pin in children(node, "pin")
         if child(pin, "alternate") is not None
     }
-    style = text_of(node, "body_style") or text_of(node, "convert", "1")
     return Symbol(
         lib_id=text_of(node, "lib_id"),
         lib_name=text_of(node, "lib_name"),
@@ -224,7 +223,7 @@ def _symbol(node: Node) -> Symbol:
         angle=_angle(node),
         mirror=text_of(node, "mirror"),
         unit=int(text_of(node, "unit", "1") or 1),
-        style=int(style) if style.isdigit() else 1,
+        style=body_style(node),
         fitted=not flag(node, "dnp"),
         in_bom=flag(node, "in_bom", True),
         on_board=flag(node, "on_board", True),
@@ -233,6 +232,12 @@ def _symbol(node: Node) -> Symbol:
         alternates=alternates,
         instances=instances,
     )
+
+
+def body_style(node: Node) -> int:
+    """1 for the normal look of a symbol, 2 for its other look. KiCad 10 sometimes saves 0."""
+    style = text_of(node, "body_style") or text_of(node, "convert")
+    return (int(style) if style.isdigit() else 0) or 1
 
 
 def _sub_sheet(node: Node) -> SubSheet:

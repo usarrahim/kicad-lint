@@ -15,7 +15,7 @@ from html import escape
 from .model import Place
 from .read.lines import Groups, Lines
 from .read.netlister import unescape
-from .read.sch_file import UNITS_PER_MM
+from .read.sch_file import UNITS_PER_MM, body_style
 from .read.sexpr import Node, child, children, flag, parse, text_of
 
 Point = tuple[float, float]
@@ -306,11 +306,10 @@ class Drawing:
         corners: list[Point] = []
         if library is not None:
             units = [(_unit(str(body[1])), body) for body in children(library, "symbol")]
-            style = text_of(node, "body_style") or text_of(node, "convert", "1")
             if len({number for (number, _), _ in units if number}) > 1 and ref[-1:].isdigit():
                 ref += _letters(unit)
             for (number, of_style), body in units:
-                if number in (0, unit) and of_style in (0, int(style) if style.isdigit() else 1):
+                if number in (0, unit) and of_style in (0, body_style(node)):
                     corners += self._draw_body(body, library, node, move)
         for prop in children(node, "property"):
             name, text = _field(prop)

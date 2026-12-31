@@ -281,6 +281,18 @@ def test_units_of_one_symbol_become_one_part(tmp_path):
     assert design.part("U1").pins[1].net.name == "unconnected-(U1B-Pad7)"
 
 
+@pytest.mark.parametrize("look", ["", "(body_style 0)", "(body_style 1)", "(convert 1)"])
+def test_the_look_of_a_symbol(look, tmp_path):
+    design = load_schematic(
+        write(
+            tmp_path / "t.kicad_sch",
+            symbol("Device:R", "R1", 50, 53.81, extra=look),
+            symbol("power:VCC", "#PWR1", 50, 50, value="+3V3", extra=look),
+        )
+    )
+    assert design.part("R1").pins[0].net.name == "+3V3"
+
+
 def test_stacked_pins_are_expanded(tmp_path):
     design = load_schematic(write(tmp_path / "t.kicad_sch", symbol("test:STACK", "J1", 50, 50)))
     assert [pin.number for pin in design.part("J1").pins] == ["1", "2", "3", "7"]

@@ -16,9 +16,10 @@ net pin by pin.
 | Identical nets that also have the same name | 98.9% |
 | Pins found | 606,539 of 606,539 |
 
-**Known differences.** Six boards differ. All of them pass buses between sheets in unusual
+**Known differences.** Six boards differ. Five of them pass buses between sheets in unusual
 ways, for example with a bus group that names an alias nobody defined, or with a plain wire
-that carries a bus from one sheet pin to another.
+that carries a bus from one sheet pin to another. The sixth has power symbols without a name.
+KiCad lists their pins together as `<NO NET>`, kicad-lint keeps them apart.
 
 **KiCad versions.** The files in the comparison were saved by KiCad 6 to 10. KiCad 5 files
 have to be converted first: `kicad-cli sch upgrade`.

@@ -50,6 +50,12 @@ def test_pins_are_where_the_reader_sees_them(tmp_path: Path, angle: int, mirror:
     assert starts == {(pin.place.x, pin.place.y) for pin in pins if pin.place}
 
 
+@pytest.mark.parametrize("look", ["", "(body_style 0)", "(body_style 1)"])
+def test_the_look_of_a_symbol(tmp_path: Path, look: str) -> None:
+    chip = drawing.symbol("test:CHIP", "U1", 50, 50, extra=look)
+    assert lines(drawn(tmp_path, chip, library=CHIP).svg(ALL), "k-pin")
+
+
 def test_texts_and_escapes(tmp_path: Path) -> None:
     svg = drawn(
         tmp_path,
