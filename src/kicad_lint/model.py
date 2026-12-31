@@ -33,6 +33,8 @@ class Pin:
     """The designer placed a no-connect flag on the pin."""
     hidden: bool = False
     place: Place | None = None
+    functions: tuple[str, ...] = ()
+    """What the pin of a microcontroller can do, if the symbol lists it."""
 
     @property
     def label(self) -> str:

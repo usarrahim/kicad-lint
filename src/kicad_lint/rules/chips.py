@@ -152,6 +152,47 @@ def crystal_capacitors(circuit: Circuit) -> Iterator[Problem]:
         )
 
 
+# 1.6 × 1.2 mm to 5.0 × 3.2 mm, by the size or by the short code in the name of the footprint.
+_SMALL_CRYSTAL = re.compile(
+    r"1\.6x1\.2|2\.0x1\.6|2\.5x2\.0|3\.2x2\.5|5\.0x3\.2"
+    r"|(?<![\d.])(?:1612|2016|2520|3225|5032)(?!\d)"
+)
+
+
+@rule("crystal-pins", "Crystal connected at the pins of its case", ERROR)
+def crystal_pins(circuit: Circuit) -> Iterator[Problem]:
+    """The clock lines go to the wrong pads of a small crystal with four pads.
+
+    In these metal cans the quartz is between pads 1 and 3. Pads 2 and 4 are the case. If a clock
+    line goes to pad 2 or 4, while pad 1 or 3 is on ground, the clock does not run.
+
+    Source: ECX-1247, ECX-1637, ECX-2236, ECX-32 and ECX-53B datasheets, page 1, ECS Inc.
+    """
+    for part in circuit.of_kind(Kind.CRYSTAL):
+        pins = {pin.number: pin for pin in part.pins}
+        if pins.keys() != {"1", "2", "3", "4"} or not _SMALL_CRYSTAL.search(part.footprint):
+            continue
+        dead = [pin for key in "13" if circuit.is_ground((pin := pins[key]).net)]
+        lost = [
+            pin
+            for key in "24"
+            if not circuit.is_rail((pin := pins[key]).net) and not circuit.is_open(pin)
+        ]
+        if dead and lost:
+            names = listed([pin.net.title for pin in lost])
+            pads = listed([pin.number for pin in lost])
+            yield Problem(
+                (
+                    f"{names} goes to pad {pads} of {part.ref}. That is the case:"
+                    if len(lost) == 1
+                    else f"{names} go to pads {pads} of {part.ref}. Those are the case:"
+                )
+                + " the quartz is between pads 1 and 3.",
+                (part, *lost, *dead),
+                fix="Connect the clock lines to pads 1 and 3, and pads 2 and 4 to ground.",
+            )
+
+
 # --- ESP32 ---
 
 _FAMILY = re.compile(r"ESP32(?:-(S2|S3|C2|C3|C5|C6|H2|P4))?", re.IGNORECASE)

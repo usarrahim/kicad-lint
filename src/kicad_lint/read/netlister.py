@@ -104,6 +104,7 @@ class _DrawnPin:
     kind: str
     hidden: bool
     place: Place
+    functions: tuple[str, ...]
 
 
 @dataclass(slots=True)
@@ -433,10 +434,17 @@ def _connect_symbol(
                 _name_power(here, library, state, node, value if by_value else name, shared)
             if part is not None:
                 x, y = at[0] / UNITS_PER_MM, at[1] / UNITS_PER_MM
-                place = Place(here.name, here.shown, x, y, symbol.uuid)
                 state.pins.append(
                     _DrawnPin(
-                        node, part, letter, number, unescape(name), kind, lib_pin.hidden, place
+                        node,
+                        part,
+                        letter,
+                        number,
+                        unescape(name),
+                        kind,
+                        lib_pin.hidden,
+                        Place(here.name, here.shown, x, y, symbol.uuid),
+                        tuple(lib_pin.alternates),
                     )
                 )
     return positions
@@ -621,6 +629,7 @@ def _build_nets(state: _State, design: Design) -> None:
                 no_connect=group in flagged and len(pins) == 1,
                 hidden=pin.hidden,
                 place=pin.place,
+                functions=pin.functions,
             )
             net.pins.append(made)
             pin.part.pins.append(made)

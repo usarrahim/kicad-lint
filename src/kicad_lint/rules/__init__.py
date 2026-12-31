@@ -63,6 +63,7 @@ for _module in (
     "converters",
     "limits",
     "chips",
+    "stm32",
     "others",
 ):
     import_module(f"{__name__}.{_module}")

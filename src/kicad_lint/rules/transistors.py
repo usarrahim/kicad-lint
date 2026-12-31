@@ -107,6 +107,9 @@ def _is_turned(circuit: Circuit, part: Part, found: dict[str, Pin]) -> bool:
     return False
 
 
+_DRIVERS = (Kind.CHIP, Kind.MODULE, Kind.TRANSISTOR, Kind.OPTOCOUPLER)
+
+
 @rule("reversed-transistor", "Transistor the wrong way round", ERROR)
 def reversed_transistor(circuit: Circuit) -> Iterator[Problem]:
     """Drain and source, or collector and emitter, are swapped.
@@ -131,7 +134,7 @@ def reversed_transistor(circuit: Circuit) -> Iterator[Problem]:
         low, high = found.get("S") or found["E"], found.get("D") or found["C"]
         others = [pin.part for pin in circuit.pins(low.net) if pin.part is not part]
         driven = any(
-            circuit.kind(pin.part) in (Kind.CHIP, Kind.TRANSISTOR) and pin.part is not part
+            circuit.kind(pin.part) in _DRIVERS and pin.part is not part
             for pin in circuit.pins(control.net)
         )
         pulled_down = any(circuit.is_ground(end) for end, _ in circuit.pulls(control.net))

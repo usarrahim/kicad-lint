@@ -13,10 +13,13 @@ def uid() -> str:
     return f"00000000-0000-0000-0000-{next(_counter):012d}"
 
 
-def _pin(kind: str, x: float, y: float, name: str, number: str, hide: bool = False) -> str:
+def _pin(
+    kind: str, x: float, y: float, name: str, number: str, hide: bool = False, more: str = ""
+) -> str:
     hidden = "hide" if hide else ""
     return (
-        f'(pin {kind} line (at {x} {y} 0) (length 0) {hidden} (name "{name}") (number "{number}"))'
+        f"(pin {kind} line (at {x} {y} 0) (length 0) {hidden}"
+        f' (name "{name}") (number "{number}") {more})'
     )
 
 
@@ -57,6 +60,20 @@ LIBRARY = " ".join(
             {"NC_1_1": [_pin("no_connect", 0, 0, "NC", "1"), _pin("input", 0, 0, "IN", "2")]},
         ),
         _lib("test:STACK", {"STACK_1_1": [_pin("passive", 0, 0, "PAD", "[1-3,7]")]}),
+        # A pin of a microcontroller with two functions besides its own.
+        _lib(
+            "test:MCU",
+            {
+                "MCU_1_1": [
+                    _pin(
+                        "bidirectional",
+                        *(0, 0, "PB6", "42"),
+                        more='(alternate "I2C1_SCL" bidirectional line)'
+                        ' (alternate "USART1_TX" output line)',
+                    )
+                ]
+            },
+        ),
     ]
 )
 

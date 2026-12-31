@@ -10,9 +10,10 @@ Parts with two pins list their nets. A diode or LED starts with the anode, a pol
 ``Q1 BC847@SOT-23 B=...`` gives a part a footprint, also with a library: ``@LED_SMD:LED_0603``.
 ``Transistor_BJT:BC161!BC338`` is the symbol BC161 with the value BC338. An underscore behind the
 exclamation mark stands for a space as well.
-Chips name their pins, and ``name:kind`` sets the electrical type. ``GPIO0..GPIO9=`` writes ten
-unconnected pins. Nets that start with a dollar sign have no name, ``+3V3|+5V`` is one net with
-two names, and an empty net is an unconnected pin.
+Chips name their pins, and ``name:kind`` sets the electrical type. The pins get the numbers 1, 2,
+3... or the one behind a hash sign: ``D+#A6``. ``PB6[I2C1_SCL,USART1_TX]`` lists what a pin can do.
+``GPIO0..GPIO9=`` writes ten unconnected pins. Nets that start with a dollar sign have no name,
+``+3V3|+5V`` is one net with two names, and an empty net is an unconnected pin.
 """
 
 from __future__ import annotations
@@ -97,7 +98,16 @@ def design(text: str) -> Design:
             for number, item in enumerate(_written_out(pins), 1):
                 label, _, target = item.partition("=")
                 label, _, kind = label.partition(":")
-                pin = Pin(part, str(number), label, kind or _kind(label, prefix), net(target))
+                label, _, functions = label.partition("[")
+                label, _, own_number = label.partition("#")
+                pin = Pin(
+                    part,
+                    own_number or str(number),
+                    label,
+                    kind or _kind(label, prefix),
+                    net(target),
+                    functions=tuple(filter(None, functions.rstrip("]").split(","))),
+                )
                 part.pins.append(pin)
         else:
             symbol, *names = _TWO_PINS[prefix]

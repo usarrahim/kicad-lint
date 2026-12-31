@@ -43,6 +43,16 @@ ESP32_ENABLE = "R8 10k +3V3 EN\nC8 1uF EN GND\n"
 
 BUCK = buck("TPS54202", "BOOT=$boot") + "C3 100nF $boot $sw"
 
+STEP_UP = """
+J1 Conn_01x02 1=+5V 2=GND
+U1 MT3608 IN=+5V EN=+5V GND=GND SW=$sw FB=$fb
+C1 22uF +5V GND
+L1 22uH +5V $sw
+C2 22uF/25V +12V GND
+R1 191k +12V $fb
+R2 10k $fb GND
+"""
+
 
 CHARGER = """
 J1 Conn_01x02 1=+5V 2=GND
@@ -72,8 +82,24 @@ def esp32(en: str = "EN", io12: str = "", io34: str = "", sd2: str = "") -> str:
     return ESP32.format(en, io12, io34).replace("!sd2", sd2) + ESP32_ENABLE
 
 
+USB_ROWS = (
+    "J2 USB_C_Receptacle_USB2.0_16P VBUS=+5V GND=GND CC1=$1 CC2=$2"
+    " D+#A6={} D-#A7={} D+#B6={} D-#B7={}\nR1 5.1k $1 GND\nR2 5.1k $2 GND"
+)
+CRYSTAL = (
+    SUPPLY
+    + "Y1 Device:Crystal_GND24!24MHz@Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm 1={} 2={} 3={} 4={}\n"
+    "C5 18pF XI GND\nC6 18pF XO GND"
+)
+
+
 def stm32(name: str, pins: str) -> str:
     return SUPPLY + f"U2 MCU_ST:{name} VDD=+3V3 VSS=GND {pins}\n"
+
+
+# The I²C pins of two types. PB6 is a clock pin only on the first one.
+F405_I2C = "PB6[I2C1_SCL,USART1_TX]={} PB7[I2C1_SDA,USART1_RX]={} PB8[CAN1_RX,I2C1_SCL]="
+G431_I2C = "PB6[USART1_TX]={} PB7[I2C1_SDA]={} PB8[I2C1_SCL]= PA13[I2C1_SCL,SYS_JTMS-SWDIO]="
 
 
 def rp2040(testen: str = "GND", plus: str = "$dp", extra: str = "") -> str:
@@ -341,6 +367,13 @@ CASES: dict[str, tuple[str, str, str, str]] = {
         MCU.format("PF0=$x1 PF1=$x2") + "Y1 8MHz $x1 $x2",
         MCU.format("PF0=$x1 PF1=$x2") + "Y1 8MHz $x1 $x2\nC3 18pF $x1 GND\nC4 18pF $x2 GND",
     ),
+    "crystal-pins": (
+        "error",
+        "XI and XO go to pads 2 and 4 of Y1. Those are the case: the quartz is between pads 1 and"
+        " 3.",
+        CRYSTAL.format("GND", "XI", "GND", "XO"),
+        CRYSTAL.format("XI", "GND", "XO", "GND"),
+    ),
     "esp32-enable": (
         "error",
         "U2 pin 3 (EN) has no pull-up, so the chip may not start.",
@@ -389,6 +422,13 @@ CASES: dict[str, tuple[str, str, str, str]] = {
         "U2 pin 3 (TESTEN) is not on ground.",
         rp2040(testen=""),
         rp2040(),
+    ),
+    "stm32-pins": (
+        "error",
+        "SDA goes to U2 pin 3 (PB6) and SCL goes to U2 pin 4 (PB7), but PB6 is I2C1_SCL and PB7 is"
+        " I2C1_SDA.",
+        stm32("STM32F405RGTx", F405_I2C.format("SDA", "SCL")) + "J2 Conn_01x02 1=SDA 2=SCL",
+        stm32("STM32F405RGTx", F405_I2C.format("SCL", "SDA")) + "J2 Conn_01x02 1=SDA 2=SCL",
     ),
     "unusual-pin": (
         "info",
@@ -650,6 +690,45 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         + f"U3 SHT31 {SENSOR} SDA=SCL SCL=SDA\nR1 4.7k +3V3 SDA\nR2 4.7k +3V3 SCL",
     ),
     (
+        "swapped-label",
+        "data lines of an SPI chip",
+        "error",
+        "FLASH_MOSI goes to U3 pin 3 (DO(IO1)) and FLASH_MISO goes to U3 pin 4 (DI(IO0)).",
+        MCU.format("PB14=FLASH_MISO PB15=FLASH_MOSI")
+        + f"U3 W25Q128JVS {SENSOR} DO(IO1)=FLASH_MOSI DI(IO0)=FLASH_MISO CLK=SCK ~{{CS}}=CS",
+    ),
+    (
+        "swapped-label",
+        "name behind a resistor",
+        "error",
+        "SPI1_MISO goes to U3 pin 3 (SDI), which is the data input.",
+        MCU.format("PA6=SPI1_MISO") + "R1 22 SPI1_MISO $1\n"
+        f"U3 MCP3911 {SENSOR} SDI=$1 SDO= SCK=SCK ~{{CS}}=CS",
+    ),
+    (
+        "swapped-label",
+        "SPI chip with the right names",
+        None,
+        "",
+        MCU.format("PA6=SPI1_MISO PA7=SPI1_MOSI")
+        + f"U3 MCP3911 {SENSOR} SDI=SPI1_MOSI SDO=SPI1_MISO SCK=SCK ~{{CS}}=CS",
+    ),
+    (
+        "swapped-label",
+        "chip that leads the SPI bus",
+        None,
+        "",
+        f"U3 CH341A {SENSOR} DOUT=MOSI DIN=MISO SCK=SCK CS0=CS\n"
+        f"U4 W25Q128JVS {SENSOR} DO=MISO DI=MOSI CLK=SCK ~{{CS}}=CS",
+    ),
+    (
+        "swapped-label",
+        "no SPI chip",
+        None,
+        "",
+        MCU.format("PA6=SPI1_MISO") + f"U3 74LVC1T45 {SENSOR} DO=MOSI_5V DI=SPI1_MISO",
+    ),
+    (
         "swapped-uart",
         "bus driver names its pins after the controller",
         None,
@@ -726,6 +805,35 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "warning",
         "D1 conducts from +5V straight to GND.",
         SUPPLY + "D1 Device:D_TVS +5V GND",
+    ),
+    (
+        "reversed-polarity",
+        "diode of a step-down converter",
+        "error",
+        "D1 conducts from U1 pin 3 (SW) straight to GND.",
+        buck("MP1584", "BST=$b COMP=$c") + "D1 SS34 $sw GND",
+    ),
+    (
+        "reversed-polarity",
+        "diode of a step-down converter the right way round",
+        None,
+        "",
+        buck("MP1584", "BST=$b COMP=$c") + "D1 SS34 GND $sw",
+    ),
+    (
+        "reversed-polarity",
+        "diode of a step-up converter",
+        "error",
+        "D1 lets nothing through to +12V: its cathode is on U1 pin 4 (SW), the switch pin of the"
+        " converter.",
+        STEP_UP + "D1 SS34 +12V $sw",
+    ),
+    (
+        "reversed-polarity",
+        "diode of a step-up converter the right way round",
+        None,
+        "",
+        STEP_UP + "D1 SS34 $sw +12V",
     ),
     (
         "reversed-polarity",
@@ -835,6 +943,356 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "LED1 red $a +5V_OUT\nJ2 Conn_01x02 1=+5V_OUT 2=GND",
     ),
     ("shorted-part", "a bridge of 0 ohm", None, "", SUPPLY + "R1 0R GND GND"),
+    (
+        "shorted-part",
+        "ferrite bead between two grounds with one name",
+        "warning",
+        "FB1 has both pins on GND, so it does nothing.",
+        SUPPLY + "FB1 600R GND GND",
+    ),
+    (
+        "crystal-pins",
+        "symbol with ground at 2 and 3",
+        "error",
+        "XO goes to pad 4 of Y1. That is the case: the quartz is between pads 1 and 3.",
+        CRYSTAL.format("XI", "GND", "GND", "XO"),
+    ),
+    (
+        "crystal-pins",
+        "package that may be different",
+        None,
+        "",
+        CRYSTAL.format("GND", "XI", "GND", "XO").replace("3225-4Pin_3.2x2.5mm", "HC49-4Pin"),
+    ),
+    (
+        "crystal-pins",
+        "case not on ground",
+        None,
+        "",
+        CRYSTAL.format("XI", "$case", "XO", "$case"),
+    ),
+    (
+        "crystal-pins",
+        "oscillator with one end of the quartz on ground",
+        None,
+        "",
+        CRYSTAL.format("XI", "", "GND", ""),
+    ),
+    (
+        "reversed-polarity",
+        "one-way protection diode at an input, symbol without names for the ends",
+        "error",
+        "D1 conducts from INPUT straight to GND.",
+        SUPPLY + "D1 Diode:SMAJ10A@Diode_SMD:D_SMA A1=GND A2=INPUT\nJ2 Conn_01x02 1=INPUT 2=GND",
+    ),
+    (
+        "reversed-polarity",
+        "one-way protection diode the right way round",
+        None,
+        "",
+        SUPPLY + "D1 Diode:SMAJ10A@Diode_SMD:D_SMA A1=INPUT A2=GND\nJ2 Conn_01x02 1=INPUT 2=GND",
+    ),
+    (
+        "reversed-polarity",
+        "protection diode for both directions",
+        None,
+        "",
+        SUPPLY + "D1 Diode:SMAJ10CA@Diode_SMD:D_SMA A1=GND A2=INPUT\nJ2 Conn_01x02 1=INPUT 2=GND",
+    ),
+    (
+        "reversed-polarity",
+        "protection diode of an unknown type on a symbol without a direction",
+        None,
+        "",
+        SUPPLY + "D1 Device:D_TVS!TVS@Diode_SMD:D_SMA A1=GND A2=+5V",
+    ),
+    (
+        "reversed-polarity",
+        "protection diode with an unknown order of its pins",
+        None,
+        "",
+        SUPPLY + "D1 own:SMAJ10A@own:SMA A1=GND A2=INPUT\nJ2 Conn_01x02 1=INPUT 2=GND",
+    ),
+    (
+        "reversed-polarity",
+        "Zener at an input",
+        "error",
+        "D1 conducts from INPUT straight to GND.",
+        SUPPLY + "D1 Device:D_Zener!5V1 INPUT GND\nJ2 Conn_01x02 1=INPUT 2=GND",
+    ),
+    (
+        "reversed-polarity",
+        "Zener at an input that can be negative",
+        None,
+        "",
+        SUPPLY + "D1 Device:D_Zener!5V1 INPUT GND\nJ2 Conn_01x03 1=INPUT 2=GND 3=-12V",
+    ),
+    (
+        "reversed-polarity",
+        "two Zeners in series, for both directions",
+        None,
+        "",
+        SUPPLY + "D1 Device:D_Zener!5V1 $x GND\nD2 Device:D_Zener!5V1 $x INPUT\n"
+        "J2 Conn_01x02 1=INPUT 2=GND",
+    ),
+    (
+        "reversed-polarity",
+        "ordinary diode that keeps an input from going negative",
+        None,
+        "",
+        SUPPLY + "D1 1N4148 INPUT GND\nJ2 Conn_01x02 1=INPUT 2=GND",
+    ),
+    (
+        "swapped-lines",
+        "two rows of a USB-C socket joined the wrong way",
+        "error",
+        "A6 of J2 is joined with B7, and A7 with B6. The port works only with the plug one way",
+        SUPPLY + USB_ROWS.format("DP", "DM", "DM", "DP"),
+    ),
+    (
+        "swapped-lines",
+        "two rows of a USB-C socket",
+        None,
+        "",
+        SUPPLY + USB_ROWS.format("DP", "DM", "DP", "DM"),
+    ),
+    (
+        "swapped-lines",
+        "charging port with D+ and D- joined",
+        None,
+        "",
+        SUPPLY + USB_ROWS.format("D", "D", "D", "D"),
+    ),
+    *(
+        ("stm32-pins", what, severity, text, stm32(name, pins) + more)
+        for what, severity, text, name, pins, more in (
+            (
+                "function that this type does not have",
+                "error",
+                "I2C1_SCL goes to U2 pin 3 (PB6), but this pin has no I²C function.",
+                "STM32G431CBTx",
+                G431_I2C.format("I2C1_SCL", "I2C1_SDA"),
+                "J2 Conn_01x02 1=I2C1_SCL 2=I2C1_SDA",
+            ),
+            (
+                "only one line of the bus is wrong",
+                "error",
+                "SCL goes to U2 pin 3 (PB6), but this pin has no I²C function.",
+                "STM32G431CBTx",
+                G431_I2C.format("SCL", "SDA"),
+                "J2 Conn_01x02 1=SCL 2=SDA",
+            ),
+            (
+                "whole bus at other pins, but its name asks for the function",
+                "error",
+                "I2C1_SCL goes to U2 pin 7 (PA0) and I2C1_SDA goes to U2 pin 8 (PA1), but these"
+                " pins have no I²C function.",
+                "STM32G431CBTx",
+                G431_I2C.format("", "") + " PA0[TIM2_CH1]=I2C1_SCL PA1[TIM2_CH2]=I2C1_SDA",
+                "J2 Conn_01x02 1=I2C1_SCL 2=I2C1_SDA",
+            ),
+            (
+                "whole bus at other pins",
+                "info",
+                "IMU_SDA goes to U2 pin 6 (PB4) and IMU_SCL goes to U2 pin 7 (PB5), but these pins"
+                " have no I²C function. That works only in software.",
+                "STM32F405RGTx",
+                F405_I2C.format("", "") + " PB4[SPI1_MISO]=IMU_SDA PB5[SPI1_MOSI]=IMU_SCL",
+                "J2 Conn_01x02 1=IMU_SCL 2=IMU_SDA",
+            ),
+            (
+                "display with SPI lines called SCL and SDA",
+                None,
+                "",
+                "STM32F405RGTx",
+                F405_I2C.format("", "") + " PA5[SPI1_SCK]=LCD_SCL PA7[SPI1_MOSI]=LCD_SDA",
+                "J2 Conn_01x02 1=LCD_SCL 2=LCD_SDA",
+            ),
+            (
+                "memory chip without net names",
+                "error",
+                "U3 pin 3 (DI) goes to U2 pin 3 (PA6) and U3 pin 2 (DO) goes to U2 pin 4 (PA7),"
+                " but PA6 is SPI1_MISO and PA7 is SPI1_MOSI.",
+                "STM32F405RGTx",
+                "PA6[SPI1_MISO]=$di PA7[SPI1_MOSI]=$do PA5[SPI1_SCK]=$clk",
+                "U3 W25Q64 CS=+3V3 DO=$do DI=$di CLK=$clk VCC=+3V3 GND=GND",
+            ),
+            (
+                "sensor without net names",
+                "error",
+                "U3 pin 1 (SDA) goes to U2 pin 3 (PB6) and U3 pin 2 (SCL) goes to U2 pin 4 (PB7),"
+                " but PB6 is I2C1_SCL and PB7 is I2C1_SDA.",
+                "STM32F405RGTx",
+                F405_I2C.format("$d", "$c"),
+                "U3 SHT31 SDA=$d SCL=$c VDD=+3V3 VSS=GND",
+            ),
+            (
+                "name that is wrong only at the memory chip",
+                None,
+                "",
+                "STM32F405RGTx",
+                "PA6[SPI1_MISO]= PA7[SPI1_MOSI]=MISO PA5[SPI1_SCK]=$clk",
+                "U3 W25Q64 CS=+3V3 DO= DI=MISO CLK=$clk VCC=+3V3 GND=GND",
+            ),
+            (
+                "programmer chip that leads the bus",
+                None,
+                "",
+                "STM32F405RGTx",
+                "PA6[SPI1_MISO]=$a PA7[SPI1_MOSI]=$b PA5[SPI1_SCK]=$clk",
+                "U3 CH341A SCS= SCK=$clk SDI=$a SDO=$b VCC=+3V3 GND=GND",
+            ),
+            (
+                "audio chip without chip select",
+                None,
+                "",
+                "STM32F405RGTx",
+                "PE3[SAI1_SD_B]=$a PA5[SPI1_SCK]= PA6[SPI1_MISO]=",
+                "U3 WM8731 DOUT=$a SCLK= VDD=+3V3 VSS=GND",
+            ),
+            (
+                "sensor for both buses",
+                None,
+                "",
+                "STM32F405RGTx",
+                F405_I2C.format("$c", "$d"),
+                "U3 BMP390 SCK=$c SDI=$d SDO=GND CSB=+3V3 VDD=+3V3 VSS=GND",
+            ),
+            (
+                "CAN transceiver",
+                "error",
+                "U3 pin 1 (TXD) goes to U2 pin 3 (PA11) and U3 pin 2 (RXD) goes to U2 pin 4 (PA12),"
+                " but PA11 is CAN1_RX and PA12 is CAN1_TX.",
+                "STM32F405RGTx",
+                "PA11[CAN1_RX,USB_OTG_FS_DM]=$t PA12[CAN1_TX,USB_OTG_FS_DP]=$r",
+                "U3 SN65HVD230 TXD=$t RXD=$r CANH=H CANL=L VCC=+3V3 GND=GND",
+            ),
+            (
+                "CAN at pins without CAN",
+                "error",
+                "CAN_RX goes to U2 pin 5 (PA8) and CAN_TX goes to U2 pin 6 (PA9), but these pins"
+                " have no CAN function.",
+                "STM32F405RGTx",
+                "PA11[CAN1_RX]= PA12[CAN1_TX]= PA8[TIM1_CH1]=CAN_RX PA9[TIM1_CH2]=CAN_TX",
+                "J2 Conn_01x02 1=CAN_RX 2=CAN_TX",
+            ),
+            (
+                "USB bridge at the serial port",
+                None,
+                "",
+                "STM32F405RGTx",
+                "PA9[USART1_TX]=$t PA10[USART1_RX]=$r PA11[CAN1_RX]= PA12[CAN1_TX]=",
+                "U3 CP2102 RXD=$t TXD=$r VDD=+3V3 GND=GND",
+            ),
+            (
+                "lamp for the CAN bus",
+                None,
+                "",
+                "STM32F405RGTx",
+                "PA11[CAN1_RX]= PA12[CAN1_TX]= PB2[RTC_OUT]=LED_CAN_TX",
+                "R1 1k LED_CAN_TX $led\nLED1 green $led GND",
+            ),
+            (
+                "USB at pins without USB",
+                "error",
+                "J2 pin 2 (D+) goes to U2 pin 3 (PA10) and J2 pin 3 (D-) goes to U2 pin 4 (PA9),"
+                " but these pins have no USB function.",
+                "STM32F303RETx",
+                "PA10[USART1_RX]=$p PA9[USART1_TX]=$n PA11[USB_DM]= PA12[USB_DP]=",
+                "J2 USB_B_Micro VBUS=+5V D+=$p D-=$n GND=GND",
+            ),
+            (
+                "debug port",
+                "error",
+                "SWCLK goes to U2 pin 3 (PA13) and SWDIO goes to U2 pin 4 (PA14), but PA13 is"
+                " JTMS-SWDIO and PA14 is JTCK-SWCLK.",
+                "STM32F405RGTx",
+                "PA13[SYS_JTMS-SWDIO]=SWCLK PA14[SYS_JTCK-SWCLK]=SWDIO",
+                "J2 Conn_01x02 1=SWCLK 2=SWDIO",
+            ),
+            (
+                "programmer for another chip",
+                None,
+                "",
+                "STM32F405RGTx",
+                "PA13[SYS_JTMS-SWDIO]= PA14[SYS_JTCK-SWCLK]= PB1[TIM3_CH4]=SWCLK"
+                " PB2[RTC_OUT]=SWDIO",
+                "J2 Conn_01x02 1=SWCLK 2=SWDIO",
+            ),
+            (
+                "serial port with the number of the chip",
+                "error",
+                "USART6_RX goes to U2 pin 3 (PC6), but this pin is USART6_TX.",
+                "STM32F405RGTx",
+                "PC6[USART6_TX]=USART6_RX PC7[USART6_RX]=",
+                "J2 Conn_01x02 1=USART6_RX 2=GND",
+            ),
+            (
+                "type that can swap its serial pins",
+                None,
+                "",
+                "STM32G474RETx",
+                "PC6[USART6_TX]=USART6_RX PC7[USART6_RX]=",
+                "J2 Conn_01x02 1=USART6_RX 2=GND",
+            ),
+            (
+                "serial port with the number of something else",
+                None,
+                "",
+                "STM32F405RGTx",
+                "PC6[USART6_TX]=UART1_RX PC7[USART6_RX]=UART1_TX",
+                "J2 Conn_01x02 1=UART1_RX 2=UART1_TX",
+            ),
+            (
+                "two names that disagree",
+                "error",
+                "U3 pin 2 (DO) goes to U2 pin 3 (PC10), but this pin is SPI3_SCK.",
+                "STM32F405RGTx",
+                "PC10[I2S3_CK,SPI3_SCK]=SPI3_SCK|SPI3_MISO PC11[SPI3_MISO]=",
+                "U3 W25Q64 CS=+3V3 DO=SPI3_SCK|SPI3_MISO DI= CLK= VCC=+3V3 GND=GND",
+            ),
+            (
+                "clock of an audio chip",
+                None,
+                "",
+                "STM32F405RGTx",
+                "PE5[SAI1_SCK_A,SPI4_MISO]=I2S_SCK PE2[SPI4_SCK]=",
+                "J2 Conn_01x02 1=I2S_SCK 2=GND",
+            ),
+            (
+                "clock of a memory with parallel data",
+                None,
+                "",
+                "STM32H743IGTx",
+                "PG8[FMC_SDCLK]=$k PA5[SPI1_SCK]=",
+                "U3 W9825G6KH CLK=$k CKE=+3V3 CS=+3V3 DQ0= DQ1= VDD=+3V3 VSS=GND",
+            ),
+            (
+                "another pin of the chip on the same line",
+                None,
+                "",
+                "STM32F405RGTx",
+                "PA5[SPI1_SCK]=SCK PC5[ADC1_IN15]=$adc PA6[SPI1_MISO]=MISO",
+                "JP1 open $adc SCK",
+            ),
+            (
+                "symbol without functions",
+                None,
+                "",
+                "STM32F405RGTx",
+                "PB6=SDA PB7=SCL",
+                "J2 Conn_01x02 1=SDA 2=SCL",
+            ),
+            (
+                "bus that this chip does not have",
+                None,
+                "",
+                "STM32F030C8Tx",
+                "PA9[I2C1_SCL]= PA10[I2C1_SDA]= PA11[TIM1_CH4]=CAN_RX PA12[TIM1_ETR]=CAN_TX",
+                "J2 Conn_01x02 1=CAN_RX 2=CAN_TX",
+            ),
+        )
+    ),
     (
         "base-resistor",
         "transistor with resistors inside",
@@ -1493,6 +1951,15 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "Q1 (AO3401A): the drain is on +5V and the source on Net-(load).",
         LAMP.replace("R4 47 +5V $load", "R4 47 $load GND")
         + "Q1 AO3401A@SOT-23 G=$g S=$load D=+5V\nR5 10k +5V $g\nQ2 AO3400A@SOT-23 G=PWM S=GND D=$g",
+    ),
+    (
+        "reversed-transistor",
+        "P-channel switch behind an optocoupler",
+        "error",
+        "Q1 (AO3401A): the drain is on +5V and the source on Net-(load).",
+        LAMP.replace("R4 47 +5V $load", "R4 47 $load GND")
+        + "Q1 AO3401A@SOT-23 G=$g S=$load D=+5V\nR5 10k +5V $g\n"
+        "U3 Isolator:PC817 1=$b 2=GND 3=GND 4=$g",
     ),
     (
         "polarity-protection",

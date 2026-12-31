@@ -112,10 +112,16 @@ def reversed_polarity(circuit: Circuit) -> Iterator[Problem]:
     and a reversed LED stays dark. The rule reports an LED with its anode on ground or its cathode
     on a supply, if nothing at the other end can go beyond that.
 
+    At a converter, the diode of a step-down type points from ground to the switch pin, and the
+    diode of a step-up type from the switch pin to the output.
+
     Diodes for both directions, such as the SMAJ12CA, are left out. If the type of a protection
-    diode is unknown, it is a warning.
+    diode is unknown, it is a warning. The symbols of KiCad's library for one-way protection diodes
+    do not name the cathode. It is pin 1.
     """
     dark: dict[tuple[str, int], dict[int, tuple[Element, Pin]]] = defaultdict(dict)
+    switches = _switches(circuit)
+    has_minus = any(circuit.is_negative(net) for net in circuit.design.nets)
     for e in circuit.elements:
         if e.shorted:
             continue
@@ -137,18 +143,33 @@ def reversed_polarity(circuit: Circuit) -> Iterator[Problem]:
                 )
         elif e.kind in (Kind.DIODE, Kind.LED) and "photo" in e.part.value.lower():
             continue  # a photodiode works in reverse
-        elif e.kind in (Kind.DIODE, Kind.ZENER, Kind.TVS) and e.oriented:
+        elif e.kind in (Kind.DIODE, Kind.ZENER, Kind.TVS):
             one_way = is_one_way(e.part)
-            if (
-                one_way is not False
-                and _is_positive(circuit, e.a.net)
-                and circuit.is_ground(e.b.net)
+            ends = _diode_ends(e)
+            if one_way is False or ends is None:
+                continue
+            anode, cathode = ends[0].net, ends[1].net
+            start, _ = switches.get(id(anode), (None, False))
+            end, is_step_up = switches.get(id(cathode), (None, False))
+            if circuit.is_ground(cathode) and (
+                start
+                or _is_positive(circuit, anode)
+                or (one_way and not has_minus and _is_guarded(circuit, e, anode))
             ):
+                ground = "ground" if cathode.name.startswith("Net-(") else cathode.title
                 yield Problem(
-                    f"{e.part.ref} conducts from {e.a.net.title} straight to {e.b.net.title}.",
-                    (e.part, e.a.net, e.b.net),
+                    f"{e.part.ref} conducts from {start.label if start else anode.title}"
+                    f" straight to {ground}.",
+                    (e.part, anode, cathode),
                     fix="Turn it round.",
                     severity=ERROR if one_way else WARNING,
+                )
+            elif end and is_step_up and not circuit.is_ground(anode):
+                yield Problem(
+                    f"{e.part.ref} lets nothing through to {anode.title}: its cathode is on"
+                    f" {end.label}, the switch pin of the converter.",
+                    (e.part, anode, cathode),
+                    fix="Turn it round.",
                 )
         elif e.kind is Kind.LED and e.oriented:
             high, low = _pulled(circuit, e.a.net, e), _pulled(circuit, e.b.net, e)
@@ -169,6 +190,40 @@ def reversed_polarity(circuit: Circuit) -> Iterator[Problem]:
         yield _dark_leds(
             rail, [led.part for led, _ in found.values()], [p for _, p in found.values()]
         )
+
+
+def _diode_ends(e: Element) -> tuple[Pin, Pin] | None:
+    """Anode and cathode of a diode, None if nothing tells which is which."""
+    if e.oriented:
+        return e.a, e.b
+    pins = {pin.number: pin for pin in e.part.pins}
+    from_kicad = e.part.symbol.startswith("Diode:") or re.search(r":D_", e.part.footprint)
+    if from_kicad and pins.keys() == {"1", "2"} and _is_guard(e.part) and is_one_way(e.part):
+        return pins["2"], pins["1"]
+    return None
+
+
+def _is_guarded(circuit: Circuit, e: Element, net: Net) -> bool:
+    """Whether a Zener or a protection diode is there to limit the voltage of a net."""
+    return (e.kind is Kind.ZENER or _is_guard(e.part)) and any(
+        circuit.kind(pin.part) not in _DIODES for pin in circuit.pins(net)
+    )
+
+
+_DIODES = (Kind.DIODE, Kind.ZENER, Kind.TVS)
+
+
+def _switches(circuit: Circuit) -> dict[int, tuple[Pin, bool]]:
+    """The nets at the switch pin of a converter, and whether its coil comes from the input."""
+    found = {}
+    for regulator in circuit.regulators:
+        if regulator.switch is None:
+            continue
+        inputs = {id(net) for pin in regulator.inputs for net in circuit.near(pin.net)}
+        for net in circuit.tied(regulator.switch.net):
+            coils = circuit.at(net, Kind.INDUCTOR)
+            found[id(net)] = regulator.switch, any(id(e.other(net)) in inputs for e in coils)
+    return found
 
 
 def _dark_leds(rail: str, leds: list[Part], pins: list[Pin]) -> Problem:
@@ -288,7 +343,8 @@ _BOTH_WAYS = re.compile(
     r"|^CDSO\w+-T\d+L?C|^L?ESD\w*?\d(?:\.\d)?CA?T|^ESD[34]\dB?1|\bBI(?:DI\w*|-DI\w*)?\b"
 )
 _ONE_WAY = re.compile(
-    r"^(?:SM(?:[ABCF]|[ABCD]J|DJ)|P[46]KE|P[46]SM[ABJ]|1\.5(?:KE|SMC)|T?P?SM[ABC]|5KP)J?\d+(?:\.\d+)?A"
+    r"^(?:SM(?:[ABCF]|[ABCD]J|DJ|\d+T)|P[46]KE|P[46]SM[ABJ]|1\.5(?:KE|SMC)|T?P?SM[ABC]|5KP)"
+    r"J?\d+(?:[.V]\d+)?A"
     r"|^ESD5Z|^ESD9[LX]|^PESD\d+\w*?\dU|^TPD\dE\w*?U\d"
 )
 
@@ -298,8 +354,14 @@ def is_one_way(part: Part) -> bool | None:
     names = [clean(name) for name in part_numbers(part)]
     if any(_BOTH_WAYS.search(name) for name in names) or _BOTH_WAYS.search(clean(part.description)):
         return False
-    guard = _GUARD.search(clean(f"{part.symbol} {part.value} {part.description}"))
-    return True if not guard or any(_ONE_WAY.search(name) for name in names) else None
+    if not _is_guard(part) or "UNIDIRECTIONAL" in clean(part.description):
+        return True
+    return True if any(_ONE_WAY.search(name) for name in names) else None
+
+
+def _is_guard(part: Part) -> bool:
+    """A diode that protects against high voltages."""
+    return bool(_GUARD.search(clean(f"{part.symbol} {part.value} {part.description}")))
 
 
 _GUARD = re.compile(r"TVS|ESD|TRANSIL|TRANSIENT|SUPPRESSOR|:?SM[ABCDF]+J\d|SMF\d|P[46]KE|P6SM|TPSM")
@@ -351,19 +413,23 @@ def _pulled(circuit: Circuit, start: Net, led: Element) -> Net | None:
 _BRIDGE_VALUES = re.compile(r"^(?:0R?|0 ?(?:OHM|Ω)|R0|DNP|NC|NM|NF|N/A)", re.IGNORECASE)
 
 
+_TWO_PINS = (
+    *(Kind.RESISTOR, Kind.CAPACITOR, Kind.INDUCTOR, Kind.FERRITE, Kind.FUSE, Kind.CRYSTAL),
+    *(Kind.DIODE, Kind.LED, Kind.ZENER, Kind.TVS, Kind.SWITCH, Kind.SPEAKER),
+)
+
+
 @rule("shorted-part", "Part with both pins on one net", WARNING)
 def shorted_part(circuit: Circuit) -> Iterator[Problem]:
-    """Both pins of a resistor, capacitor, coil, diode or LED are on the same net, so the part
-    does nothing.
+    """Both pins of a part are on the same net, so it does nothing.
 
     Mostly a wire runs through the symbol, or both ends have the same label. Resistors of 0 Ω are
     left out.
     """
-    kinds = (Kind.RESISTOR, Kind.CAPACITOR, Kind.INDUCTOR, Kind.DIODE, Kind.LED, Kind.CRYSTAL)
     found: dict[int, list[str]] = {}
     where: dict[int, tuple[Net, Element]] = {}
     for e in circuit.elements:
-        if e.shorted and e.kind in kinds and len(e.part.pins) == 2 and not circuit.is_open(e.a):
+        if e.shorted and e.kind in _TWO_PINS and len(e.part.pins) == 2 and not circuit.is_open(e.a):
             if e.kind is Kind.RESISTOR and (not e.value or _BRIDGE_VALUES.match(e.part.value)):
                 continue
             found.setdefault(id(e.a.net), []).append(e.part.ref)

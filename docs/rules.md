@@ -2,7 +2,7 @@
 
 <!-- Written by docs/make_rules.py. Change the texts in src/kicad_lint/rules. -->
 
-kicad-lint has 48 rules. Each finding has one of three levels:
+kicad-lint has 50 rules. Each finding has one of three levels:
 
 - **error**: the circuit will not work as drawn, or a part can break.
 - **warning**: something is missing or risky, but the board may still work.
@@ -59,6 +59,7 @@ If a finding is fine for your board, you can silence it in three ways:
 | [logic-level](#logic-level) | warning | Logic levels do not fit together |
 | [usb-c-cc](#usb-c-cc) | error | USB-C socket with wrong CC resistors |
 | [crystal-capacitors](#crystal-capacitors) | warning | Crystal without load capacitors |
+| [crystal-pins](#crystal-pins) | error | Crystal connected at the pins of its case |
 | [esp32-enable](#esp32-enable) | error | ESP32 without a pull-up on EN |
 | [esp32-strapping](#esp32-strapping) | error | ESP32 boot pin held at the wrong level |
 | [esp32-input-only](#esp32-input-only) | error | ESP32 input-only pin used as an output |
@@ -67,6 +68,7 @@ If a finding is fine for your board, you can silence it in three ways:
 | [stm32-boot0](#stm32-boot0) | warning | STM32 with BOOT0 open or high |
 | [stm32f103-usb](#stm32f103-usb) | error | STM32F103 without the USB pull-up |
 | [rp2040-pins](#rp2040-pins) | warning | RP2040 pin with a missing connection |
+| [stm32-pins](#stm32-pins) | error | STM32 pin that cannot do its job |
 | [unusual-pin](#unusual-pin) | info | Pin connected differently from other boards |
 
 ## no-supply
@@ -211,6 +213,10 @@ and MISO.
 The names of the pins decide, not the names of the nets. A chip that joins its own D+ and D-
 is left out, because charging ports do that on purpose.
 
+A USB-C socket has each line twice, D+ at A6 and B6, and D- at A7 and B7. The two rows face
+each other the other way round, so it is easy to join A6 with B7. The port then works only
+with the plug one way round.
+
 > SDA and SCL are swapped between U3 and U4.  
 > *Connect SDA to SDA and SCL to SCL.*
 
@@ -218,7 +224,9 @@ is left out, because charging ports do that on purpose.
 
 **error**: Net name and pin name disagree
 
-A net is called SDA, but it goes to the SCL pin of a chip, or the other way round.
+A net is called SDA, but it goes to the SCL pin of a chip, or the other way round. The same
+for MOSI and MISO at the data pins of an SPI chip: MOSI is the line into the chip, so it goes
+to DI, SDI or SI, and MISO to DO, SDO or SO.
 
 If all chips of the bus are swapped in the same way, the board works, and only the label is
 wrong.
@@ -320,8 +328,12 @@ A reversed electrolytic capacitor can burst, a reversed protection diode shorts 
 and a reversed LED stays dark. The rule reports an LED with its anode on ground or its cathode
 on a supply, if nothing at the other end can go beyond that.
 
+At a converter, the diode of a step-down type points from ground to the switch pin, and the
+diode of a step-up type from the switch pin to the output.
+
 Diodes for both directions, such as the SMAJ12CA, are left out. If the type of a protection
-diode is unknown, it is a warning.
+diode is unknown, it is a warning. The symbols of KiCad's library for one-way protection diodes
+do not name the cathode. It is pin 1.
 
 > D1 conducts from +5V straight to GND.  
 > *Turn it round.*
@@ -330,8 +342,7 @@ diode is unknown, it is a warning.
 
 **warning**: Part with both pins on one net
 
-Both pins of a resistor, capacitor, coil, diode or LED are on the same net, so the part
-does nothing.
+Both pins of a part are on the same net, so it does nothing.
 
 Mostly a wire runs through the symbol, or both ends have the same label. Resistors of 0 Ω are
 left out.
@@ -606,6 +617,20 @@ many others have them inside. Capacitors that are marked as not fitted count too
 > Y1 has no load capacitor on Net-(x1) and Net-(x2).  
 > *Add the capacitors that the load capacitance in the crystal's datasheet asks for.*
 
+## crystal-pins
+
+**error**: Crystal connected at the pins of its case
+
+The clock lines go to the wrong pads of a small crystal with four pads.
+
+In these metal cans the quartz is between pads 1 and 3. Pads 2 and 4 are the case. If a clock
+line goes to pad 2 or 4, while pad 1 or 3 is on ground, the clock does not run.
+
+Source: ECX-1247, ECX-1637, ECX-2236, ECX-32 and ECX-53B datasheets, page 1, ECS Inc.
+
+> XI and XO go to pads 2 and 4 of Y1. Those are the case: the quartz is between pads 1 and 3.  
+> *Connect the clock lines to pads 1 and 3, and pads 2 and 4 to ground.*
+
 ## esp32-enable
 
 **error**: ESP32 without a pull-up on EN
@@ -728,6 +753,24 @@ Source: RP2040 Datasheet, pages 13 and 14, Raspberry Pi
 
 > U2 pin 3 (TESTEN) is not on ground.  
 > *Connect it to ground.*
+
+## stm32-pins
+
+**error**: STM32 pin that cannot do its job
+
+A line of a bus goes to a pin of an STM32 that does not have this function.
+
+Every pin of an STM32 can do only certain jobs, and they differ from type to type. PB6 can be
+the clock of I2C1 on an STM32F405, for example, but not on an STM32G431. The rule looks at
+I²C, SPI, CAN, USB and the debug port. It takes the job from the net name or from the chip at
+the other end, and compares it with the functions that the symbol of the STM32 lists. The
+symbols of KiCad's own library have these lists. For other symbols the rule may stay silent.
+
+If all lines of an I²C or SPI bus are at pins without the function, the bus can still work in
+software. That is an info.
+
+> SDA goes to U2 pin 3 (PB6) and SCL goes to U2 pin 4 (PB7), but PB6 is I2C1_SCL and PB7 is I2C1_SDA.  
+> *Swap the lines at the STM32, or use other pins.*
 
 ## unusual-pin
 

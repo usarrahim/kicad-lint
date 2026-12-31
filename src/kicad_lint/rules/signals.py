@@ -6,6 +6,7 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator
 
+from ..buses import SCL, SDA, i2c_line, spi_lines
 from ..circuit import Circuit, Element
 from ..finding import Problem
 from ..kinds import Kind
@@ -14,8 +15,6 @@ from ..names import clean
 from ..parts import part_numbers
 from . import ERROR, INFO, WARNING, listed, rule
 
-_SDA = re.compile(r"(?:I2C|IIC|TWI|SMB|M|S)?\d?_?SDA_?[A-Z]?\d?|SMB_?DATA?")
-_SCL = re.compile(r"(?:I2C|IIC|TWI|SMB|M|S)?\d?_?SCL_?[A-JL-Z]?\d?|SMB_?CLK")
 _SELECT = re.compile(r"N?_?CS_?[NB]?|SS|NSS|CSX|SCS|SPI_CS|CE|D/?C|DCX|RS|D/CX|A0/DC|SCE")
 # Level shifters, buffers and receivers with pull-ups inside.
 _OWN_PULL_UP = re.compile(
@@ -32,11 +31,6 @@ def _on_i2c(circuit: Circuit, part: Part) -> bool:
     """False for chips that use their SDA and SCL pins for SPI."""
     selects = [pin for pin in part.pins if _SELECT.fullmatch(clean(pin.name))]
     return all(circuit.is_open(pin) or circuit.is_supply(pin.net) for pin in selects)
-
-
-def _i2c_role(pin: Pin) -> str | None:
-    name = clean(pin.name)
-    return "SDA" if _SDA.fullmatch(name) else "SCL" if _SCL.fullmatch(name) else None
 
 
 def _lines(circuit: Circuit, role: re.Pattern[str]) -> list[list[Net]]:
@@ -66,7 +60,7 @@ def _pulled_together(circuit: Circuit) -> set[int]:
     """
     ends: dict[str, dict[int, set[int]]] = {"SDA": defaultdict(set), "SCL": defaultdict(set)}
     for net in circuit.design.nets:
-        for role in {_i2c_role(pin) for pin in circuit.pins(net)} - {None}:
+        for role in {i2c_line(pin) for pin in circuit.pins(net)} - {None}:
             for e in circuit.at(net, Kind.RESISTOR):
                 if e.value is None or e.value >= 500:
                     ends[role or ""][id(e.other(net))].add(id(net))
@@ -88,7 +82,7 @@ def i2c_pull_up(circuit: Circuit) -> Iterator[Problem]:
     """
     missing: dict[tuple[str, ...], list[tuple[Net, list[Pin]]]] = defaultdict(list)
     pulled = _pulled_together(circuit)
-    for role in (_SDA, _SCL):
+    for role in (SDA, SCL):
         for line in _lines(circuit, role):
             if any(id(net) in pulled for net in line):
                 continue
@@ -133,7 +127,7 @@ _MINUS = re.compile(
     r"(?:USB|U|HS|FS|OTG|P\d|DN\d|D\d|UD|USBH|USBD)?_?\d?_?(?:D_?-|D_?[MN]|D[MN]\d?)_?\d?|D-.*"
 )
 _PAIRS = (
-    ("SDA", "SCL", _SDA, _SCL),
+    ("SDA", "SCL", SDA, SCL),
     ("D+", "D-", _PLUS, _MINUS),
     ("CANH", "CANL", re.compile(r"CAN_?H\d?"), re.compile(r"CAN_?L\d?")),
     ("MOSI", "MISO", re.compile(r"(?:SPI\d?_)?MOSI\d?"), re.compile(r"(?:SPI\d?_)?MISO\d?")),
@@ -157,7 +151,13 @@ def swapped_lines(circuit: Circuit) -> Iterator[Problem]:
 
     The names of the pins decide, not the names of the nets. A chip that joins its own D+ and D-
     is left out, because charging ports do that on purpose.
+
+    A USB-C socket has each line twice, D+ at A6 and B6, and D- at A7 and B7. The two rows face
+    each other the other way round, so it is easy to join A6 with B7. The port then works only
+    with the plug one way round.
     """
+    for part in circuit.of_kind(Kind.CONNECTOR):
+        yield from _crossed_rows(part)
     for one, two, first, second in _PAIRS:
         both = {
             id(part)
@@ -206,14 +206,39 @@ def swapped_lines(circuit: Circuit) -> Iterator[Problem]:
             )
 
 
+def _crossed_rows(part: Part) -> Iterator[Problem]:
+    pins = {pin.number: pin for pin in part.pins if pin.number in ("A6", "A7", "B6", "B7")}
+    if len(pins) < 4 or not (
+        _PLUS.fullmatch(clean(pins["A6"].name)) and _MINUS.fullmatch(clean(pins["A7"].name))
+    ):
+        return
+    if (
+        pins["A6"].net is pins["B7"].net
+        and pins["A7"].net is pins["B6"].net
+        and pins["A6"].net is not pins["A7"].net
+    ):
+        yield Problem(
+            f"A6 of {part.ref} is joined with B7, and A7 with B6. The port works only with the"
+            " plug one way round.",
+            tuple(pins.values()),
+            fix="Join A6 with B6 (D+) and A7 with B7 (D-).",
+        )
+
+
+_LABEL_MOSI = re.compile(r"(?:.*[^A-Z])?(?:MOSI|COPI)(?:[^A-Z].*)?")
+_LABEL_MISO = re.compile(r"(?:.*[^A-Z])?(?:MISO|CIPO)(?:[^A-Z].*)?")
+
+
 @rule("swapped-label", "Net name and pin name disagree", ERROR)
 def swapped_label(circuit: Circuit) -> Iterator[Problem]:
-    """A net is called SDA, but it goes to the SCL pin of a chip, or the other way round.
+    """A net is called SDA, but it goes to the SCL pin of a chip, or the other way round. The same
+    for MOSI and MISO at the data pins of an SPI chip: MOSI is the line into the chip, so it goes
+    to DI, SDI or SI, and MISO to DO, SDO or SO.
 
     If all chips of the bus are swapped in the same way, the board works, and only the label is
     wrong.
     """
-    found: dict[str, list[tuple[str, Pin]]] = defaultdict(list)
+    found: dict[str, list[tuple[str, Pin, str]]] = defaultdict(list)
     for net in circuit.design.nets:
         named = {
             role
@@ -227,18 +252,40 @@ def swapped_label(circuit: Circuit) -> Iterator[Problem]:
         roles = {
             role: pin
             for pin in circuit.pins(net)
-            if circuit.kind(pin.part) is Kind.CHIP and (role := _i2c_role(pin))
+            if circuit.kind(pin.part) is Kind.CHIP and (role := i2c_line(pin))
         }
         if len(roles) == 1 and label not in roles:
             role, pin = next(iter(roles.items()))
-            found[pin.part.ref].append((role, pin))
+            found[pin.part.ref].append((net.title, pin, f"{role} pin"))
+    for part in circuit.of_kind(Kind.CHIP, Kind.MODULE):
+        if crossed := list(_crossed_data(circuit, part)):
+            found[part.ref] += crossed
     for pairs in found.values():
-        texts = [f"{pin.net.title} goes to {pin.label}" for _, pin in pairs]
+        texts = list(dict.fromkeys(f"{title} goes to {pin.label}" for title, pin, _ in pairs))
         yield Problem(
-            f"{listed(texts)}" + (f", which is the {pairs[0][0]} pin." if len(pairs) == 1 else "."),
-            tuple(pin for _, pin in pairs),
+            f"{listed(texts)}" + (f", which is the {pairs[0][2]}." if len(texts) == 1 else "."),
+            tuple(pin for _, pin, _ in pairs),
             fix="Swap the two lines at the chip, or fix the label.",
         )
+
+
+def _crossed_data(circuit: Circuit, part: Part) -> Iterator[tuple[str, Pin, str]]:
+    """Data pins of an SPI chip on a line that is named after the other direction."""
+    roles = spi_lines(part)
+    for pin in part.pins:
+        role = roles.get(pin.number)
+        if role not in ("MOSI", "MISO") or circuit.is_open(pin):
+            continue
+        titles = {
+            line: net.title
+            for net in circuit.line(pin.net)
+            for label in net.labels
+            for line, pattern in (("MOSI", _LABEL_MOSI), ("MISO", _LABEL_MISO))
+            if pattern.fullmatch(clean(label))
+        }
+        if len(titles) == 1 and role not in titles:
+            (title,) = titles.values()
+            yield title, pin, "data output" if role == "MISO" else "data input"
 
 
 _ADDRESS = re.compile(
@@ -263,8 +310,8 @@ def i2c_address(circuit: Circuit) -> Iterator[Problem]:
     buses: dict[tuple[str, int, int], list[Part]] = defaultdict(list)
     nets = {}
     for part in circuit.of_kind(Kind.CHIP):
-        data = [pin for pin in part.pins if _i2c_role(pin) == "SDA" and not circuit.is_open(pin)]
-        clock = [pin for pin in part.pins if _i2c_role(pin) == "SCL" and not circuit.is_open(pin)]
+        data = [pin for pin in part.pins if i2c_line(pin) == "SDA" and not circuit.is_open(pin)]
+        clock = [pin for pin in part.pins if i2c_line(pin) == "SCL" and not circuit.is_open(pin)]
         if len(data) != 1 or len(clock) != 1 or len(part.pins) > 40:
             continue
         name = clean(part.value if part.value not in ("", "~") else part.symbol_name)
@@ -297,7 +344,7 @@ def i2c_address(circuit: Circuit) -> Iterator[Problem]:
 def _address(circuit: Circuit, part: Part) -> tuple[object, ...]:
     """What the address pins of a part are connected to."""
     found = []
-    bus = {id(pin.net): role for pin in part.pins if (role := _i2c_role(pin))}
+    bus = {id(pin.net): role for pin in part.pins if (role := i2c_line(pin))}
     for pin in sorted(part.pins, key=lambda pin: pin.number):
         if not _ADDRESS.fullmatch(clean(pin.name)):
             continue

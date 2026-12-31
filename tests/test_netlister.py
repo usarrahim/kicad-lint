@@ -287,6 +287,23 @@ def test_stacked_pins_are_expanded(tmp_path):
     assert len(design.nets) == 1
 
 
+def test_functions_of_a_pin(tmp_path):
+    chosen = '(pin "42" (alternate "USART1_TX"))'
+    design = load_schematic(
+        write(
+            tmp_path / "t.kicad_sch",
+            symbol("test:MCU", "U1", 50, 50),
+            symbol("test:MCU", "U2", 80, 50, extra=chosen),
+        )
+    )
+    pins = [design.part(ref).pins[0] for ref in ("U1", "U2")]
+    assert [(pin.name, pin.kind) for pin in pins] == [
+        ("PB6", "bidirectional"),
+        ("USART1_TX", "output"),
+    ]
+    assert all(pin.functions == ("I2C1_SCL", "USART1_TX") for pin in pins)
+
+
 def test_parts_that_are_not_fitted(tmp_path):
     items = [resistor("R1", 50, 50, extra="(dnp yes)"), resistor("R2", 80, 50, extra="(dnp no)")]
     design = load_schematic(write(tmp_path / "t.kicad_sch", *items))
