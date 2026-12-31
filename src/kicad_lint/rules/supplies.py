@@ -121,28 +121,31 @@ def no_supply(circuit: Circuit) -> Iterator[Problem]:
                 f"Connect {users[0].label} to {rail}, and {blocked.part.ref} from there to ground."
             )
         elif twin:
-            text += f" There is also {twin.title}, which has a source."
-            fix = f"Connect {net.title} to {twin.title}."
+            text += f" There is also {twin}, which has a source."
+            fix = f"Connect {net.title} to {twin}."
         yield Problem(text, (net, *users), fix=fix)
 
 
-def _twin(circuit: Circuit, net: Net, is_fed: Callable[[Net], bool]) -> Net | None:
+def _twin(circuit: Circuit, net: Net, is_fed: Callable[[Net], bool]) -> str | None:
     """A rail with a source, the same voltage and a similar name: 3V3 and +3.3V."""
     volts = circuit.voltage(net)
-    name = net.title.rpartition("/")[2]
+    name = _last(net.title)
     twins = [
-        other
+        (SequenceMatcher(None, name, text).ratio(), text, other)
         for other in circuit.design.nets
-        if volts
-        and other is not net
-        and any(rail_voltage(text) == volts for text in other.power_names | other.labels)
-        and is_fed(other)
+        if volts and other is not net
+        for text in sorted(other.power_names | other.labels)
+        if rail_voltage(text) == volts and is_fed(other)
     ]
+    if not twins:
+        return None
+    _, text, twin = max(twins, key=lambda found: found[0])
+    return twin.title if _last(twin.title) == text else text
 
-    def likeness(other: Net) -> float:
-        return SequenceMatcher(None, name, other.title.rpartition("/")[2]).ratio()
 
-    return max(twins, key=likeness, default=None)
+def _last(title: str) -> str:
+    """The name of a net without its sheet."""
+    return title.rpartition("/")[2]
 
 
 @rule("shorted-rails", "Two rails drawn as one net", ERROR)

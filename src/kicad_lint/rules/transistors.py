@@ -85,15 +85,16 @@ def _is_turned(circuit: Circuit, part: Part, found: dict[str, Pin]) -> bool:
     if transistors.side(part) == "p":
         if circuit.is_ground(low.net):
             return not circuit.is_ground(high.net)
-        if not circuit.is_supply(high.net) or circuit.is_supply(low.net):
+        if not circuit.is_supply(high.net):
             return False
         # A P-channel MOSFET with its drain on the supply can be a protection against reversed
-        # polarity, but not with a coil at its source or a pull-up from the gate to the drain.
+        # polarity, but not with a pull-up from the gate to the drain or a coil at its source.
         control = (found.get("G") or found["B"]).net
-        pulled = not circuit.is_rail(control) and any(
-            e.other(control) is high.net for e in circuit.at(control, Kind.RESISTOR)
-        )
-        return pulled or bool(circuit.at(low.net, Kind.INDUCTOR))
+        if not circuit.is_rail(control):
+            ends = [e.other(control) for e in circuit.at(control, Kind.RESISTOR)]
+            if any(end is high.net for end in ends) and all(end is not low.net for end in ends):
+                return True
+        return not circuit.is_supply(low.net) and bool(circuit.at(low.net, Kind.INDUCTOR))
     return False
 
 

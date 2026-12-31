@@ -1038,6 +1038,20 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
     ),
     (
         "unusual-pin",
+        "reset with a pull-up inside, crystal pins used for other things",
+        None,
+        "",
+        stm32("STM32F103C8Tx", "NRST= PD0=A PD1=B BOOT0=GND"),
+    ),
+    (
+        "unusual-pin",
+        "one half of an ESD protection",
+        None,
+        "",
+        SUPPLY + "U2 Power_Protection:USBLC6-2SC6 I/O1=D+ GND=GND I/O2=D- I/O2= VBUS= I/O1=",
+    ),
+    (
+        "unusual-pin",
         "part that is not wired yet",
         None,
         "",
@@ -1179,6 +1193,15 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         "error",
         "Nothing feeds +3.3VA, the supply of U2. There is also +3V3A, which has a source.",
         SUPPLY + "FB1 600R +3V3 +3V3A\nU2 ADS1115 VDD=+3.3VA GND=GND\nC3 100nF +3.3VA GND",
+    ),
+    (
+        "no-supply",
+        "rail with a second name",
+        "error",
+        "There is also VDDA_1V8, which has a source.",
+        SUPPLY
+        + "U3 AMS1117-1.8 GND=GND VI=+5V VO=LDO2_OUT|VDDA_1V8\nC3 22uF LDO2_OUT|VDDA_1V8 GND\n"
+        "U2 ADS1115 VDD=+1V8A GND=GND\nC4 100nF +1V8A GND",
     ),
     (
         "no-supply",
@@ -1362,6 +1385,13 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         None,
         "",
         LAMP + "Q1 BSS84@SOT-23 G=$g D=+5V S=$load\nR5 10k +5V $g\nQ2 AO3400A G=PWM S=GND D=$g",
+    ),
+    (
+        "wrong-pinout",
+        "P-channel switch between two rails, drain and source swapped in the symbol",
+        None,
+        "",
+        LAMP + "Q1 BSS84@SOT-23 G=$g D=+5V S=+5V_SW\nR5 10k +5V $g\nQ2 AO3400A G=PWM S=GND D=$g",
     ),
     (
         "reversed-transistor",

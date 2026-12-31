@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Iterator
 
@@ -11,6 +12,13 @@ from ..finding import Problem
 from ..kinds import Kind
 from ..model import Pin
 from . import INFO, WARNING, listed, rule
+
+# Pins that also work the other way. The reset of an STM32 has a pull-up inside, and without a
+# crystal its pins are free for other things.
+_FREE = {
+    "connected": re.compile(r"NRST"),
+    "capacitor": re.compile(r"NRST|P[CDFH](?:[01]|1[45])(?:/.*)?|OSC\w*"),
+}
 
 # What people do -> what is different here, and the words for what the others do.
 _TEXT = {
@@ -38,11 +46,9 @@ def _differs(way: str, here: set[str]) -> bool:
 
 
 def _is_unpowered(circuit: Circuit, way: str, pins: list[Pin]) -> bool:
-    """An open supply or ground pin of a chip. ESD protection also works without its supply."""
+    """An open supply or ground pin."""
     return way == "connected" and any(
-        circuit.kind(pin.part) is Kind.CHIP
-        and (circuit.is_supply_pin(pin) or circuit.is_ground_pin(pin))
-        for pin in pins
+        circuit.is_supply_pin(pin) or circuit.is_ground_pin(pin) for pin in pins
     )
 
 
@@ -57,7 +63,11 @@ def unusual_pin(circuit: Circuit) -> Iterator[Problem]:
         found: dict[str, list[tuple[Pin, int, int]]] = defaultdict(list)
         for pin_name, pins in habits.pins_by_name(part).items():
             now = set().union(*(habits.ways(circuit, pin) for pin in pins))
+            if circuit.kind(part) is Kind.PROTECTION and "open" in now:
+                continue  # one half of the array is enough, and it works without its supply
             for way, (yes, count) in known.get(pin_name, {}).items():
+                if way in _FREE and _FREE[way].fullmatch(pin_name):
+                    continue
                 if _differs(way, now):
                     first = next((pin for pin in pins if circuit.is_open(pin)), pins[0])
                     found[way].append((first, yes, count))
