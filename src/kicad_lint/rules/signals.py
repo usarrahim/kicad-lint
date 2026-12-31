@@ -476,6 +476,9 @@ def divider_voltage(circuit: Circuit) -> Iterator[Problem]:
     Most inputs do not take more than the supply voltage. The rule needs the values of both
     resistors and rails with a known voltage. It looks at microcontrollers and analog-to-digital
     converters.
+
+    An example from a forum, where 20 kΩ and 10 kΩ make 5 V from 15 V for an ESP32:
+    https://forum.arduino.cc/t/reading-12-volt-battery-using-an-esp32/990657
     """
     for net in circuit.design.nets:
         if circuit.is_rail(net):

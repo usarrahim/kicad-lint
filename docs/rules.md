@@ -284,6 +284,9 @@ Most inputs do not take more than the supply voltage. The rule needs the values 
 resistors and rails with a known voltage. It looks at microcontrollers and analog-to-digital
 converters.
 
+An example from a forum, where 20 kΩ and 10 kΩ make 5 V from 15 V for an ESP32:
+https://forum.arduino.cc/t/reading-12-volt-battery-using-an-esp32/990657
+
 > U2 pin 3 (PA0) gets 6 V from the divider on SENSE, but the chip runs on 3.3 V.  
 > *Make R1 larger or R2 smaller.*
 
@@ -385,6 +388,9 @@ A controller drives the gate of a P-channel MOSFET whose source is on a higher v
 
 Such a transistor is off only while its gate is close to the voltage of its source. An output
 of 3.3 V cannot lift the gate to 5 V or 12 V, so the load stays on.
+
+An example from a forum, with an ESP32 and a load at 5 V:
+https://forum.arduino.cc/t/ndp6020p-always-on-for-high-side-5v-switch-using-3v3-gpio/1166665
 
 > Q1 cannot turn off: its source is on +12V (12 V), but U2 pin 3 (PA0) pulls the gate up to 3.3 V only.  
 > *Drive the gate through an N-channel transistor and pull it up to the source.*

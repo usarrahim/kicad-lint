@@ -1,0 +1,33 @@
+# Puts the page in web/ online. Start it by hand: Actions > Website > Run workflow.
+# Needs Settings > Pages > Source: GitHub Actions.
+name: Website
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.page.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install build
+      - run: python web/build.py
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/site
+      - id: page
+        uses: actions/deploy-pages@v4

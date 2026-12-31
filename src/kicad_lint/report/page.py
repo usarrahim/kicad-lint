@@ -16,8 +16,8 @@ from ..rules import RULES
 from . import REPOSITORY, WORDS, counted, plural, remarks, rule_url, summary, totals
 
 _STYLE = """
-:root{--back:#fff;--card:#fff;--text:#1f2328;--soft:#59636e;--rim:#d1d9e0;--code:#f2f4f6;
---link:#0b5cad;--error:#c62433;--warning:#9a6400;--info:#0b5cad}
+:root{color-scheme:light dark;--back:#fff;--card:#fff;--text:#1f2328;--soft:#59636e;
+--rim:#d1d9e0;--code:#f2f4f6;--link:#0b5cad;--error:#c62433;--warning:#9a6400;--info:#0b5cad}
 @media (prefers-color-scheme:dark){:root{--back:#0d1117;--card:#151b23;--text:#e6edf3;
 --soft:#9198a1;--rim:#3d444d;--code:#212830;--link:#6cb0ff;--error:#ff7b72;--warning:#e3a93b;
 --info:#6cb0ff}}

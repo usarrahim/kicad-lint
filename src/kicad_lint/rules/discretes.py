@@ -545,6 +545,9 @@ def high_side_gate(circuit: Circuit) -> Iterator[Problem]:
 
     Such a transistor is off only while its gate is close to the voltage of its source. An output
     of 3.3 V cannot lift the gate to 5 V or 12 V, so the load stays on.
+
+    An example from a forum, with an ESP32 and a load at 5 V:
+    https://forum.arduino.cc/t/ndp6020p-always-on-for-high-side-5v-switch-using-3v3-gpio/1166665
     """
     for part in circuit.of_kind(Kind.TRANSISTOR):
         if len({pin.number for pin in part.pins}) > 5:

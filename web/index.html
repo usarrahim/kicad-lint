@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>kicad-lint: check a KiCad schematic in the browser</title>
+<meta name="description" content="Finds electrical mistakes in KiCad schematics that the ERC does not look for. Runs in the browser, your files stay on your computer.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="page.js"></script>
+</head>
+<body data-wheel="{{wheel}}">
+
+<header>
+  <p class="name"><img src="icon.svg" alt="" width="28" height="28"> kicad-lint
+    <a href="https://github.com/usarrahim/kicad-lint">Source on GitHub</a></p>
+  <h1>Find the mistakes in your KiCad schematic</h1>
+  <p>Reversed diodes, missing pull-ups, a chip on the wrong voltage: {{rules}} checks for things that
+    KiCad's ERC does not look at.</p>
+</header>
+
+<main>
+  <form id="choose">
+    <div id="drop">
+      <p class="big">Drop your project here</p>
+      <p>The folder, the <code>.kicad_sch</code> files or a <code>.zip</code>. KiCad 6 and newer.</p>
+      <p>
+        <button type="button" data-opens="files">Choose files</button>
+        <button type="button" data-opens="folder">Choose a folder</button>
+      </p>
+      <input id="files" type="file" multiple accept=".kicad_sch,.kicad_pro,.toml,.zip" hidden>
+      <input id="folder" type="file" webkitdirectory hidden>
+    </div>
+    <div class="row">
+      <label for="link">Or a public repository on GitHub</label>
+      <input id="link" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+        placeholder="https://github.com/owner/project">
+      <button>Check it</button>
+    </div>
+    <div class="row">
+      <label class="tick"><input id="notes" type="checkbox"> Show notes as well</label>
+      <span class="soft">Your files stay on your computer. The check runs inside this page.</span>
+    </div>
+  </form>
+
+  <p id="state" role="status" hidden></p>
+  <p id="failure" role="alert" hidden></p>
+
+  <section id="result">
+    <div class="bar">
+      <h2 id="title">What a report looks like</h2>
+      <button id="save" type="button" hidden>Save this report</button>
+    </div>
+    <p id="about">A plant watering controller with seven mistakes, made on purpose. KiCad's ERC reports
+      one of them.</p>
+    <iframe id="report" title="Report" src="example.html"
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+  </section>
+</main>
+
+<footer>
+  <p>kicad-lint {{version}} is free software (MIT) and also runs
+    <a href="https://github.com/usarrahim/kicad-lint#readme">on the command line, in GitHub Actions
+    and with pre-commit</a>. It can miss mistakes and it can be wrong, so look at every finding
+    yourself. Not affiliated with the KiCad project.</p>
+  <p>This page loads Python (<a href="https://pyodide.org">Pyodide</a>) from jsDelivr when you check
+    something, and nothing else. It counts no visits and sets no cookies.</p>
+</footer>
+
+</body>
+</html>
