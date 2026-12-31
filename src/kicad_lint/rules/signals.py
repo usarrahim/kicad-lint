@@ -120,12 +120,14 @@ def i2c_pull_up(circuit: Circuit) -> Iterator[Problem]:
         )
 
 
-_PLUS = re.compile(
-    r"(?:USB|U|HS|FS|OTG|P\d|DN\d|D\d|UD|USBH|USBD)?_?\d?_?(?:D_?\+|D_?P|DP\d?)_?\d?|D\+.*"
+# Many microcontrollers name the pin and its function: GPIO20/USB_D+, PA12/USB_DP or P3.6/UDP.
+_BEFORE = (
+    r"(?:.*/|(?:P[A-K]|GPIO|IO)\d+[-_ ]+)?"
+    r"(?:(?:USB|U|HS|FS|OTG|P\d|DN\d|D\d|UD|UP|USBH|USBD)?[-_]?\d?_?){1,3}"
 )
-_MINUS = re.compile(
-    r"(?:USB|U|HS|FS|OTG|P\d|DN\d|D\d|UD|USBH|USBD)?_?\d?_?(?:D_?-|D_?[MN]|D[MN]\d?)_?\d?|D-.*"
-)
+_AFTER = r"(?:_?\d|_?DN\d|_?UP)?(?:[/ (].*)?"
+_PLUS = re.compile(rf"{_BEFORE}(?:D_?\+|D_?P){_AFTER}|D\+.*")
+_MINUS = re.compile(rf"{_BEFORE}(?:D_?-|D_?[MN]){_AFTER}|D-.*")
 _PAIRS = (
     ("SDA", "SCL", SDA, SCL),
     ("D+", "D-", _PLUS, _MINUS),

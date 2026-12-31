@@ -154,8 +154,8 @@ def crystal_capacitors(circuit: Circuit) -> Iterator[Problem]:
 
 # 1.6 × 1.2 mm to 5.0 × 3.2 mm, by the size or by the short code in the name of the footprint.
 _SMALL_CRYSTAL = re.compile(
-    r"1\.6x1\.2|2\.0x1\.6|2\.5x2\.0|3\.2x2\.5|5\.0x3\.2"
-    r"|(?<![\d.])(?:1612|2016|2520|3225|5032)(?!\d)"
+    r"1\.6x1\.2|2\.0x1\.6|2\.5x2\.0|3\.2x2\.5|5\.0x3\.2|6\.0x3\.5"
+    r"|(?<![\d.])(?:1612|2016|2520|3225|5032|6035)(?!\d)"
 )
 
 
@@ -166,7 +166,7 @@ def crystal_pins(circuit: Circuit) -> Iterator[Problem]:
     In these metal cans the quartz is between pads 1 and 3. Pads 2 and 4 are the case. If a clock
     line goes to pad 2 or 4, while pad 1 or 3 is on ground, the clock does not run.
 
-    Source: ECX-1247, ECX-1637, ECX-2236, ECX-32 and ECX-53B datasheets, page 1, ECS Inc.
+    Source: ECX-1247, ECX-1637, ECX-2236, ECX-32, ECX-53B and ECX-64 datasheets, page 1, ECS Inc.
     """
     for part in circuit.of_kind(Kind.CRYSTAL):
         pins = {pin.number: pin for pin in part.pins}

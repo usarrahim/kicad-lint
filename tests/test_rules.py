@@ -1051,6 +1051,30 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
     ),
     (
         "swapped-lines",
+        "USB pins of a microcontroller that have two names",
+        "error",
+        "D+ and D- are swapped between J2 and U2.",
+        SUPPLY + "U2 ESP32-C3 VDD=+3V3 GND=GND GPIO18/USB_D-=$a GPIO19/USB_D+=$b\n"
+        "J2 USB_B_Micro VBUS=+5V D-=B D+=A GND=GND\nR1 22 $a A\nR2 22 $b B",
+    ),
+    (
+        "swapped-lines",
+        "USB pins of a microcontroller, function first",
+        "error",
+        "D+ and D- are swapped between J2 and U2.",
+        SUPPLY + "U2 STM32G0B1KEUx VDD=+3V3 GND=GND USB_DM(PA11)=$a USB_DP(PA12)=$b\n"
+        "J2 USB_B_Micro VBUS=+5V D-=$b D+=$a GND=GND",
+    ),
+    (
+        "swapped-lines",
+        "USB pins of a microcontroller, right way round",
+        None,
+        "",
+        SUPPLY + "U2 ESP32-C3 VDD=+3V3 GND=GND GPIO18/USB_D-=$a GPIO19/USB_D+=$b\n"
+        "J2 USB_B_Micro VBUS=+5V D-=$a D+=$b GND=GND",
+    ),
+    (
+        "swapped-lines",
         "two rows of a USB-C socket",
         None,
         "",
@@ -1116,6 +1140,24 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
                 "STM32F405RGTx",
                 "PA6[SPI1_MISO]=$di PA7[SPI1_MOSI]=$do PA5[SPI1_SCK]=$clk",
                 "U3 W25Q64 CS=+3V3 DO=$do DI=$di CLK=$clk VCC=+3V3 GND=GND",
+            ),
+            (
+                "data lines of a type that can swap them back",
+                "info",
+                "MOSI goes to U2 pin 3 (PA6) and MISO goes to U2 pin 4 (PA7), but PA6 is SPI1_MISO"
+                " and PA7 is SPI1_MOSI. The software has to swap them back.",
+                "STM32H743VITx",
+                "PA6[SPI1_MISO]=MOSI PA7[SPI1_MOSI]=MISO PA5[SPI1_SCK]=SCK",
+                "J2 Conn_01x03 1=MISO 2=MOSI 3=SCK",
+            ),
+            (
+                "clock at a data pin of such a type",
+                "error",
+                "SCK goes to U2 pin 3 (PA6) and MISO goes to U2 pin 5 (PA5), but PA6 is SPI1_MISO"
+                " and PA5 is SPI1_SCK.",
+                "STM32H743VITx",
+                "PA6[SPI1_MISO]=SCK PA7[SPI1_MOSI]=MOSI PA5[SPI1_SCK]=MISO",
+                "J2 Conn_01x03 1=MISO 2=MOSI 3=SCK",
             ),
             (
                 "sensor without net names",

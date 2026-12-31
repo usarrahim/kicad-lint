@@ -63,6 +63,8 @@ _ALSO: dict[_Job, _Job] = {
 _OTHER_WORDS = re.compile(r"(?<![A-Z])(?:N?SS|CS|LED|EN|SEL|DET|PU|OE)(?![A-Z])")
 # The serial ports of the other types can swap their pins in software.
 _FIXED_UART = re.compile(r"STM32(?:F[124]|L1)", re.IGNORECASE)
+# The newer SPI of these types can swap MOSI and MISO (bit IOSWP).
+_FREE_SPI = re.compile(r"STM32(?:H[57]|U[35]|N6|WBA|MP)", re.IGNORECASE)
 
 
 @dataclass(slots=True)
@@ -94,7 +96,10 @@ def stm32_pins(circuit: Circuit) -> Iterator[Problem]:
     symbols of KiCad's own library have these lists. For other symbols the rule may stay silent.
 
     If all lines of an I²C or SPI bus are at pins without the function, the bus can still work in
-    software. That is an info.
+    software. That is an info. So are MOSI and MISO swapped at a type that can swap them back, such
+    as the STM32H7.
+
+    Source: AN5543 Rev 5, page 3, STMicroelectronics.
     """
     for part in circuit.of_kind(Kind.CHIP):
         if not re.search(r"STM32", part.symbol_name + part.value, re.IGNORECASE):
@@ -118,7 +123,7 @@ def stm32_pins(circuit: Circuit) -> Iterator[Problem]:
             elif bus not in ("UART", "SWD"):
                 missing[bus].append(use)
         for pairs in swapped.values():
-            yield _swap(pairs)
+            yield _swap(part, pairs)
         for bus, uses in missing.items():
             yield from _lack(bus, uses, able, part, fine)
 
@@ -206,16 +211,22 @@ def _end(circuit: Circuit, pin: Pin) -> _Job | None:
     return None
 
 
-def _swap(pairs: list[tuple[_Use, str]]) -> Problem:
+def _swap(part: Part, pairs: list[tuple[_Use, str]]) -> Problem:
     if len(pairs) == 1:
         text = f"{pairs[0][0].text}, but this pin is {pairs[0][1]}."
     else:
         roles = listed([f"{use.pin.name} is {function}" for use, function in pairs])
         text = f"{listed([use.text for use, _ in pairs])}, but {roles}."
+    is_free = _FREE_SPI.search(part.symbol_name + part.value) and all(
+        use.job in (("SPI", "MOSI"), ("SPI", "MISO")) for use, _ in pairs
+    )
+    if is_free:
+        text += " The software has to swap them back."
     return Problem(
         text,
         tuple(use.pin for use, _ in pairs),
         fix="Swap the lines at the STM32, or use other pins.",
+        severity=INFO if is_free else None,
     )
 
 

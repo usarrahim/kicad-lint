@@ -626,7 +626,7 @@ The clock lines go to the wrong pads of a small crystal with four pads.
 In these metal cans the quartz is between pads 1 and 3. Pads 2 and 4 are the case. If a clock
 line goes to pad 2 or 4, while pad 1 or 3 is on ground, the clock does not run.
 
-Source: ECX-1247, ECX-1637, ECX-2236, ECX-32 and ECX-53B datasheets, page 1, ECS Inc.
+Source: ECX-1247, ECX-1637, ECX-2236, ECX-32, ECX-53B and ECX-64 datasheets, page 1, ECS Inc.
 
 > XI and XO go to pads 2 and 4 of Y1. Those are the case: the quartz is between pads 1 and 3.  
 > *Connect the clock lines to pads 1 and 3, and pads 2 and 4 to ground.*
@@ -767,7 +767,10 @@ the other end, and compares it with the functions that the symbol of the STM32 l
 symbols of KiCad's own library have these lists. For other symbols the rule may stay silent.
 
 If all lines of an I²C or SPI bus are at pins without the function, the bus can still work in
-software. That is an info.
+software. That is an info. So are MOSI and MISO swapped at a type that can swap them back, such
+as the STM32H7.
+
+Source: AN5543 Rev 5, page 3, STMicroelectronics.
 
 > SDA goes to U2 pin 3 (PB6) and SCL goes to U2 pin 4 (PB7), but PB6 is I2C1_SCL and PB7 is I2C1_SDA.  
 > *Swap the lines at the STM32, or use other pins.*
