@@ -18,10 +18,10 @@ _ROLES = {
 }
 _N = re.compile(r"(?<![A-Z])N(?:PN|[-_ ]?(?:MOS|FET|CH(?:AN(?:NEL)?)?(?![A-Z])))", re.IGNORECASE)
 _P = re.compile(r"(?<![A-Z])P(?:NP|[-_ ]?(?:MOS|FET|CH(?:AN(?:NEL)?)?(?![A-Z])))", re.IGNORECASE)
-# Junction FETs and radio transistors have orders of their own.
+# Junction FETs, radio transistors and the protected LM395 have orders of their own.
 _OWN_ORDER = re.compile(
     r"JFET|junction fet|MMBFJ"
-    r"|(?:^|\W)(?:J1\d\d|J20\d|2SK\d+|BF2?[45]\d\d|2SC19[4-7]\d|RD\d\dH|MRF\d|BLF\d)",
+    r"|(?:^|\W)(?:J1\d\d|J20\d|2SK\d+|BF2?[45]\d\d|2SC19[4-7]\d|RD\d\d[HLM]|MRF\d|BLF\d|LM[13]95)",
     re.IGNORECASE,
 )
 

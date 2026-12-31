@@ -34,7 +34,7 @@ def bootstrap_capacitor(circuit: Circuit) -> Iterator[Problem]:
         if len(boots) != 1 or not switches or all(circuit.is_open(pin) for pin in switches):
             continue
         boot = boots[0]
-        if part.value.upper().startswith("LMQ"):
+        if part.value.upper().startswith("LMQ") or _POWER_MODULE.match(clean(part.value)):
             continue  # the capacitor is inside
         targets = {
             id(net)

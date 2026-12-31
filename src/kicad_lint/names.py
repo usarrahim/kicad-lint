@@ -27,6 +27,7 @@ _NEGATIVE = re.compile(
 )
 _NEGATIVE_WORD = re.compile(r"NEG(?:ATIVE)?|MINUS")
 _NEGATIVE_VOLTS = re.compile(r"(?:V?NEG|N|M(?=\d\d|5))\d{1,2}V\d{0,2}|VNEG\d*")  # N12V, M15V
+_REGULATOR_INPUT = re.compile(r"(?:REG|LDO|BUCK|BOOST|DC_?DC)_?V?IN(?:PUT)?$")
 _LETTER_FOR_MINUS = re.compile(r"(?<![A-Z0-9])(?:V?NEG_?|N|M(?=\d\d|5))(?=\d{1,2}V)")
 
 _POWER_WORD = re.compile(
@@ -113,8 +114,8 @@ def is_negative(name: str) -> bool:
 @lru_cache(maxsize=50_000)
 def rail_voltage(name: str) -> float | None:
     """The voltage in the name of a rail, below zero for ``N12V`` and ``NEG_5V``."""
-    if clean(name).endswith("-"):
-        return None  # the return of a supply
+    if clean(name).endswith("-") or _REGULATOR_INPUT.search(clean(name)):
+        return None  # the return of a supply, or what goes into the regulator for this voltage
     volts = parse_voltage(_LETTER_FOR_MINUS.sub("-", clean(name)))
     return -abs(volts) if volts and is_negative(name) else volts
 

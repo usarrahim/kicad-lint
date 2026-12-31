@@ -104,6 +104,13 @@ class Regulator:
     """Output voltage according to the part number."""
 
 
+def is_ground_pin(pin: Pin) -> bool:
+    """A ground by its name. The motor drivers of ST have VS, GND and a logic supply called VSS."""
+    if clean(pin.name) == "VSS" and {"VS", "GND"} <= {clean(other.name) for other in pin.part.pins}:
+        return False
+    return is_ground(pin.name)
+
+
 class Circuit:
     """A design with everything that can be worked out from it."""
 
@@ -203,7 +210,7 @@ class Circuit:
             yield Element(part, kind, pins[0], pins[1], None)
             yield Element(part, kind, pins[1], pins[2], None)
         elif kind in (Kind.SWITCH, Kind.FUSE, Kind.NET_TIE, Kind.FERRITE, Kind.INDUCTOR):
-            nets = list({id(pin.net): pin for pin in pins}.values())
+            nets = list({id(pin.net): pin for pin in pins if pin.kind != "no_connect"}.values())
             yield from (Element(part, kind, nets[0], other, value) for other in nets[1:])
 
     def _filter(self, part: Part) -> Iterator[Element]:
@@ -242,8 +249,8 @@ class Circuit:
             and not (feedback and switches)
         ):
             return None
-        if len(part.pins) > 40:
-            return None
+        if len(part.pins) > 40 or any(clean(pin.name) == "IP+" for pin in part.pins):
+            return None  # a controller, or a current sensor
         if re.search(r"\d\s*[MK]HZ|oscillator", f"{part.value} {text}", re.IGNORECASE):
             return None
         coil = None
@@ -284,8 +291,13 @@ class Circuit:
 
     def _find_ground(self, net: Net) -> bool:
         names = net.power_names or net.labels
-        grounded = {id(pin.part) for pin in net.pins if is_ground(pin.name)}
-        supplied = {id(pin.part) for pin in net.pins if is_main_supply_pin(pin.name, pin.kind)}
+        grounded = {id(pin.part) for pin in net.pins if is_ground_pin(pin)}
+        supplied = {
+            id(pin.part)
+            for pin in net.pins
+            if is_main_supply_pin(pin.name, pin.kind)
+            or (is_ground(pin.name) and not is_ground_pin(pin))
+        }
         if any(is_ground(name) or clean(name) == "PE" for name in names):
             # Some people call the positive rail VSS.
             wrong_name = all("VSS" in clean(name) for name in names)
@@ -549,7 +561,7 @@ class Circuit:
 
     @staticmethod
     def is_ground_pin(pin: Pin) -> bool:
-        return is_ground(pin.name) or is_pad(pin.name)
+        return is_ground_pin(pin) or is_pad(pin.name)
 
     def is_open(self, pin: Pin) -> bool:
         """Nothing is connected to the pin."""

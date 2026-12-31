@@ -13,10 +13,10 @@ from ..kinds import Kind
 from ..model import Pin
 from . import INFO, WARNING, listed, rule
 
-# Pins that also work the other way. The reset of an STM32 has a pull-up inside, and without a
-# crystal its pins are free for other things.
+# Pins that also work the other way. The reset and debug pins of common controllers have pull-ups
+# inside, and without a crystal its pins are free for other things.
 _FREE = {
-    "connected": re.compile(r"NRST"),
+    "connected": re.compile(r"NRST|RUN|SWDIO|SWCLK|RESET/P[A-G]\d"),
     "capacitor": re.compile(r"NRST|P[CDFH](?:[01]|1[45])(?:/.*)?|OSC\w*"),
 }
 
@@ -43,6 +43,15 @@ def _differs(way: str, here: set[str]) -> bool:
         "up": not here & {"up", "supply"},
         "capacitor": "capacitor" not in here,
     }[way]
+
+
+def _is_elsewhere(circuit: Circuit, way: str, pin: Pin) -> bool:
+    """Whether the resistor may be behind another part, such as an analog switch."""
+    kinds = (Kind.CHIP, Kind.MODULE, Kind.CONNECTOR, Kind.TRANSISTOR, Kind.SWITCH)
+    return way == "down" and any(
+        other.part is not pin.part and circuit.kind(other.part) in kinds
+        for other in circuit.pins(pin.net)
+    )
 
 
 def _is_unpowered(circuit: Circuit, way: str, pins: list[Pin]) -> bool:
@@ -76,6 +85,8 @@ def unusual_pin(circuit: Circuit) -> Iterator[Problem]:
                     continue
                 if _differs(way, now):
                     first = next((pin for pin in pins if circuit.is_open(pin)), pins[0])
+                    if _is_elsewhere(circuit, way, first):
+                        break
                     found[way].append((first, yes, count))
                     break
         if sum(map(len, found.values())) > 4:

@@ -112,6 +112,15 @@ def _dividers(circuit: Circuit, net: Net) -> dict[int, tuple[Net, float]] | None
     }
 
 
+def _is_behind_diode(circuit: Circuit, net: Net) -> bool:
+    """Whether the load of a rail sits behind a diode, which takes some of the voltage."""
+    diodes = (e for e in circuit.at(net, Kind.DIODE) if e.oriented and e.a.net is net)
+    users = (pin for pin in circuit.pins(net) if circuit.kind(pin.part) in (Kind.CHIP, Kind.MODULE))
+    return any(not circuit.is_ground(e.b.net) for e in diodes) and not any(
+        circuit.is_supply_pin(pin) for pin in users
+    )
+
+
 @rule("feedback-divider", "Feedback resistors set another voltage", ERROR)
 def feedback_divider(circuit: Circuit) -> Iterator[Problem]:
     """The two resistors at the feedback pin do not give the voltage in the name of the rail.
@@ -149,7 +158,7 @@ def feedback_divider(circuit: Circuit) -> Iterator[Problem]:
         else:
             volts = ref * (1 + above[0] / below[0])
         error = abs(volts - wanted) / abs(wanted)
-        if error <= 0.08:
+        if error <= 0.08 or (0 < volts - wanted <= 1 and _is_behind_diode(circuit, output)):
             continue
         version = f" the fixed {say_volts(ref)} version" if fixed else ""
         yield Problem(

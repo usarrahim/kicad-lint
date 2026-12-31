@@ -155,8 +155,9 @@ deliver them. Without a capacitor next to the chip its supply dips, and it can r
 wrong data.
 
 The rule asks for one capacitor on the whole net and not for one at each pin, so it finds only
-chips without any. Rails with a module on them are left out, because modules bring their own
-capacitors. For LEDs with a controller inside, such as the WS2812B, it is an info.
+chips without any. A capacitor on the other side of a jumper counts too. Rails with a module on
+them and fewer than ten chips are left out, because modules bring their own capacitors. For
+LEDs with a controller inside, such as the WS2812B, it is an info.
 
 > No capacitor from VDDA, the supply of U2, to ground.  
 > *Place 100 nF from each supply pin to ground, right next to the pin.*
@@ -473,6 +474,8 @@ https://www.ti.com/lit/pdf/slva139
 The value names an N type and the symbol is a P type, or the other way round.
 
 An example is the value AO3400A at the symbol of a P-channel MOSFET. One of the two is wrong.
+An NPN transistor in the symbol of an N-channel MOSFET is only an info, because base, emitter
+and collector have the same places as gate, source and drain.
 
 > Q1: BC338 is an NPN transistor, but its symbol Q_PNP_CBE is another type.  
 > *Correct the value or the symbol.*

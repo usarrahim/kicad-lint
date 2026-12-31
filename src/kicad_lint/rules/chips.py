@@ -88,6 +88,9 @@ def _cc_state(circuit: Circuit, pin: Pin) -> str | float | None:
     if not pins:
         return "open"
     resistors = circuit.at(pin.net, Kind.RESISTOR)
+    vbus = {id(p.net) for p in pin.part.pins if clean(p.name).startswith("VBUS")}
+    if any(id(e.other(pin.net)) in vbus and not _is_rd(e.value) for e in resistors):
+        return None  # a socket that delivers power, with 10 kΩ, 22 kΩ or 56 kΩ to its own supply
     parallel = [e.value for e in resistors if circuit.is_ground(e.other(pin.net))]
     if len(parallel) > 1 and all(parallel):
         return 1 / sum(1 / ohms for ohms in parallel if ohms)
@@ -99,9 +102,12 @@ def _cc_state(circuit: Circuit, pin: Pin) -> str | float | None:
     up = [ohms for net, ohms in pulls if not circuit.is_ground(net)]
     if len(down) == 1 and not up:
         return down[0]
-    if len(up) == 1 and not down and up[0] is not None and 4500 < up[0] < 6200:
-        return "up"
-    return None
+    return "up" if len(up) == 1 and not down and _is_rd(up[0]) else None
+
+
+def _is_rd(ohms: float | None) -> bool:
+    """The 5.1 kΩ with which a device shows that it wants power."""
+    return ohms is not None and 4500 < ohms < 6200
 
 
 # Chips whose crystal needs capacitors. Many others have them inside or work without.

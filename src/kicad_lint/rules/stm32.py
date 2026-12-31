@@ -159,6 +159,8 @@ def _others(part: Part, job: _Job, can: dict[_Job, str]) -> list[str]:
 
 def _use(circuit: Circuit, pin: Pin) -> _Use | None:
     """What the line at a pin is for, if its name or the other end says so."""
+    if circuit.is_rail(pin.net):
+        return None
     line = circuit.line(pin.net)
     named: dict[_Job, _Use] = {}
     for net in line:

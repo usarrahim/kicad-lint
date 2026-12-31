@@ -16,13 +16,17 @@ from ..parts import part_numbers
 from . import ERROR, INFO, WARNING, listed, rule
 
 _SELECT = re.compile(r"N?_?CS_?[NB]?|SS|NSS|CSX|SCS|SPI_CS|CE|D/?C|DCX|RS|D/CX|A0/DC|SCE")
-# Level shifters, buffers and receivers with pull-ups inside.
+# Level shifters, buffers, USB bridges and receivers with pull-ups inside.
 _OWN_PULL_UP = re.compile(
-    r"[TLN]XS010\d|TCA9406|TCA980\d|NTS010\d|TPD12S01[56]"
+    r"[TLN]XS010\d|TCA9406|TCA980\d|NTS010\d|TPD12S01[56]|CH341"
     r"|(?:MAX|SAM|NEO|ZED|CAM)-?[A-Z]?(?:8|9|10)\w?"
 )
 # The second port of a sensor, for another sensor. It has its own pull-ups.
 _SENSOR_PORT = re.compile(r"SDA_C|SCL_C|ASDA|ASCL|AUX_?(?:SDA|SCL|DA|CL)")
+# GPIO2 and GPIO3 of a Raspberry Pi have 1.8 kΩ to 3.3 V on the board.
+# Source: Raspberry Pi Compute Module 4 datasheet, page 8
+_PI = re.compile(r"(?:raspberry.?pi|^rpi)(?!.?pico)|^cm[345]|compute.?module", re.IGNORECASE)
+_PI_LINE = re.compile(r"(?:.*/)?(?:(?:GPIO|BCM)_?0?[23](?!\d)|SDA1?|SCL1?)(?:\W.*)?")
 _LABEL_SDA = re.compile(r"(?:.*[^A-Z])?(?:SDA|SMBDAT|SMBDATA)(?:[^A-Z].*)?")
 _LABEL_SCL = re.compile(r"(?:.*[^A-Z])?(?:SCL|SMBCLK)(?:[^A-Z].*)?")
 
@@ -50,6 +54,11 @@ def _lines(circuit: Circuit, role: re.Pattern[str]) -> list[list[Net]]:
             seen.update(id(member) for member in line)
             found.append(line)
     return found
+
+
+def _is_pi_line(pin: Pin) -> bool:
+    names = f"{pin.part.symbol_name}\n{pin.part.value}"
+    return any(map(_PI.search, names.split("\n"))) and bool(_PI_LINE.fullmatch(clean(pin.name)))
 
 
 def _pulled_together(circuit: Circuit) -> set[int]:
@@ -89,7 +98,7 @@ def i2c_pull_up(circuit: Circuit) -> Iterator[Problem]:
             pins = [pin for net in line for pin in circuit.pins(net)]
             kinds = {circuit.kind(pin.part) for pin in pins}
             chips = {id(p.part): p for p in pins if circuit.kind(p.part) is Kind.CHIP}
-            if len(chips) < 2 or Kind.MODULE in kinds:
+            if len(chips) < 2 or Kind.MODULE in kinds or any(map(_is_pi_line, pins)):
                 continue
             if any(_OWN_PULL_UP.match(clean(pin.part.value)) for pin in chips.values()):
                 continue
@@ -424,6 +433,19 @@ def _about(part: Part) -> str:
     return f"{part.symbol} {part.value} {part.description} {part.keywords}".upper()
 
 
+def _is_borrowed(part: Part) -> bool:
+    """Whether the value names another part than the symbol. Its pin types say nothing then."""
+    value, symbol = (
+        re.sub(r"74[A-Z]+(?=\d)", "74", clean(name)) for name in (part.value, part.symbol_name)
+    )
+    number = re.match(r"[A-Z]{0,4}(\d{2,})", value)
+    return (
+        number is not None
+        and re.match(r"[A-Z]{0,4}\d{3,}", symbol) is not None
+        and number[1] not in symbol
+    )
+
+
 # Inputs that usually have a pull-up inside.
 _OWN_LEVEL = re.compile(r"N?OCS?|N?OVC|NRST|MCLR|N?RESET|RST|MR")
 
@@ -437,6 +459,8 @@ def open_drain(circuit: Circuit) -> Iterator[Problem]:
     the program can turn on a pull-up there.
     """
     for part in circuit.of_kind(Kind.CHIP):
+        if _is_borrowed(part):
+            continue
         loose: dict[int, tuple[Pin, Pin]] = {}
         for pin in part.pins:
             if pin.kind != "open_collector" or circuit.is_open(pin) or circuit.is_rail(pin.net):
@@ -522,8 +546,9 @@ _CMOS = re.compile(
     r"(?:SN|CD|MC|MM|TC|NL[VX]?|U|M)?74(?:HC[TSU]?|HCTS|AHC[TU]?|AHCT1G|AC[TQ]?|FCT|LCX|LV[CXT]?|LVC[HZ]?"
     r"|LVT|ALVC|AUP|AUC|VHC[TU]?|VCX)(?:[123]G)?[TU]?\d|(?:CD|HEF|HCF|MC1|TC)4[05]\d\d"
 )
-# Pins that a symbol calls inputs although they are none: NC, and the clock output of a CD4060.
-_NO_INPUT = re.compile(r"N\.?C\.?|\(PHI\)O|PHI_?O|.*OUT")
+# Pins that a symbol calls inputs although they are none: NC, outputs such as 3Y or Q2, and the
+# clock output of a CD4060.
+_NO_INPUT = re.compile(r"N\.?C\.?|\(PHI\)O|PHI_?O|.*OUT|\d?[YQ]\d?")
 _AMPLIFIER = re.compile(r"op.?amp|operational|comparator", re.IGNORECASE)
 _AMPLIFIER_INPUT = re.compile(r"[+-]|(?:\d|[A-D])?_?IN_?(?:\d|[A-D])?_?[+-]|[+-]_?IN_?[A-D1-4]?")
 

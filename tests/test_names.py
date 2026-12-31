@@ -143,3 +143,8 @@ def test_pads() -> None:
 def test_supply_pins(name: str, kind: str, main: bool, any_supply: bool) -> None:
     assert is_main_supply_pin(name, kind) is main
     assert is_supply_pin(name, kind) is any_supply
+
+
+def test_the_input_of_a_regulator_has_another_voltage() -> None:
+    assert rail_voltage("3V3_MCU") == 3.3
+    assert rail_voltage("3V3_LP_REG_IN") is None

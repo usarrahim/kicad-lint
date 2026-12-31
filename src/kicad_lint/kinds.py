@@ -6,7 +6,7 @@ import re
 from enum import StrEnum
 
 from .model import Part
-from .names import clean, is_supply_pin
+from .names import clean, is_ground, is_supply_pin
 from .values import parse_value
 
 
@@ -76,10 +76,11 @@ _BY_SYMBOL: list[tuple[Kind, re.Pattern[str]]] = [
         Kind.MODULE,
         _words(
             r"arduino_?(?:uno|nano|mega|micro|pro|leonardo|due|zero|mkr)|pi[-_ ]?pico|evb[-_]pico"
-            r"|^pico(?:[-_ ]?2)?(?:[-_ ]?w)?$|pyboard|beagle|^gy-?\d\d"
+            r"|^pico(?:[-_ ]?2)?(?:[-_ ]?w)?$|pyboard|beagle|^gy-?[a-z]{0,4}\d\d"
             r"|rp2040[-_ ]?zero|node[-_ ]?mcu|dev_?(?:kit|board|module)|xiao|teensy"
             r"|pro[-_ ]?micro|nice[-_! ]{0,2}nano"
             r"|black_?pill|blue_?pill|esp32-?cam|mikroe|_click|daisy|pol[ou]lu|dc-dc-|radxa_cm|^cm[345]|compute_?module"
+            r"|^rpi[-_ ]?(?:cm|zero|pico)"
             r"|jetson|feather|super_?mini|wemos|^d1_mini|nucleo|trinket|qt_?py|stepstick|breakout"
             r"|raspberrypi-zero|^hlk-|hc-?sr0|dfplayer|[-_ ](?:module|board|carrier)$|^module"
             r"|elite-?[cp]i?|kb2040|mini[-_ ]?esp32"
@@ -95,7 +96,7 @@ _BY_SYMBOL: list[tuple[Kind, re.Pattern[str]]] = [
             r"|sd_?card|header|_?terminal|^fpc|^ffc|^jst"
             r"|^d[abe]\d+_|raspberry_pi_(?:\d|b|gpio)|pogo|edge_?connector|u\.?fl|ipex|^jack|dc_?jack"
             r"|phone_?jack|sim_?card|grove|qwiic|stemma|tag-?connect|_plug|receptacle|simple_add_?on"
-            r"|^bus_|^pad_?\d|^db\d|-db25|usb_c"
+            r"|^bus_|^pad_?\d|^db\d|-db25|usb_c|^arj[mp]?\d|^h[ry]9[1367]\d"
         ),
     ),
     (Kind.SPEAKER, _words(r"buzzer|speaker|piezo|^mic(?:rophone)?(?:_|$)")),
@@ -194,6 +195,9 @@ _ON_SMALL_BOARD = (
     (_words(r"a4988|drv88(?:24|25|34)|tmc2\d{3}"), 18),
     (_words(r"mpu[-_ ]?\d{4}|nrf24l01"), 10),
 )
+# Chips that also come on a development board. Only the board has a pin for 5 V.
+_MCU = _words(r"esp-?(?:32|8266|wroom|12)|rp2040|rp2350|stm32|atmega|nrf5\d|samd")
+_BOARD_SUPPLY = {"VIN", "5V", "+5V", "5V0", "VSYS", "RAW", "VUSB"}
 # The pins of a ready-made converter.
 _CONVERTER_PINS = re.compile(r"V?(?:IN|OUT)[+-]|B(?:AT)?[+-]|GND|EN")
 # Diode arrays that people number like chips.
@@ -201,7 +205,9 @@ _ARRAY = _words(
     r"usblc6|srv05|prtr5v|^sp05\d|^sp30\d|^nup\d|^esda\d|^ip42\d\d|^rclamp|^pesd|^cdsot|^ecmf"
     r"|^usb6b|^tpd\d+e|^tpd[248]s0(?:09|12)|^sm712|^emif\d"
 )
-_CONNECTOR = _words(r"connector")
+# Parts with a U in front that only hold or lead to something else. ARJM and HR911 are LAN sockets
+# with a transformer inside.
+_CONNECTOR = _words(r"connector|socket|^arj[mp]?\d|^h[ry]9[1367]\d")
 
 _LIBRARIES = {
     "Connector": Kind.CONNECTOR,
@@ -297,9 +303,11 @@ _NO_GUARD = re.compile(
 )
 _DISPLAY = re.compile(r"oled|ssd13\d\d|sh110\d|tft|lcd|st77\d\d|gc9a01|ili9\d|e-?paper|epd", re.I)
 _BOARD = re.compile(
-    r"(?<!RF_)Module|PinHeader|PinSocket|Breakout|DEV_?KIT|(?:S2|S3|C3|C6|H2|RP\d{4})[-_]?(?:ZERO|TINY)",
+    r"(?<!RF_)Module|PinHeader|PinSocket|Breakout|DEV_?KIT|(?:S2|S3|C3|C6|H2|RP\d{4})[-_]?(?:ZERO|TINY)"
+    r"|XIAO|QT_?PY",
     re.IGNORECASE,
 )
+_BOARD_LIBRARY = re.compile(r"node-?mcu|(?<!RF_)modules$", re.IGNORECASE)
 # Makers of ready-made boards. SparkFun-IC-Power_... is a chip from their Eagle library.
 _BOARD_MAKER = re.compile(r"adafruit|waveshare|pimoroni|sparkfun(?!-)", re.IGNORECASE)
 _BOARD_TEXT = re.compile(r"development (?:board|kit)|breakout|dev ?board|compute module", re.I)
@@ -315,6 +323,9 @@ def _is_small_board(part: Part, symbol: str, pins: int) -> bool:
     names = {clean(pin.name) for pin in part.pins}
     if {"IN+", "OUT+"} <= {name.lstrip("V") for name in names}:
         return all(_CONVERTER_PINS.fullmatch(name) for name in names)
+    if pins >= 15 and names & _BOARD_SUPPLY:
+        bare = part.footprint.startswith("RF_Module:") and _RADIO_MODULE.search(part.footprint)
+        return not bare and bool(_MCU.search(f"{symbol} {part.value}"))
     return any(
         pins <= most and (chip.search(symbol) or chip.search(part.value))
         for chip, most in _ON_SMALL_BOARD
@@ -357,6 +368,8 @@ def kind_of(part: Part) -> Kind:
         return Kind.CHIP  # addressable LEDs have a controller inside
     if found is Kind.DIODE and prefix in ("U", "IC") and pins > 2 and powered:
         return Kind.CHIP
+    if found is Kind.RELAY and powered and any(is_ground(pin.name) for pin in part.pins):
+        return Kind.MODULE  # a relay board with its driver
     if found is Kind.SWITCH and {"IN", "VIN"} & {clean(pin.name) for pin in part.pins}:
         return Kind.CHIP  # a load switch
     if found is Kind.TRANSISTOR and pins == 2 and prefix in ("D", "LED"):
@@ -365,6 +378,13 @@ def kind_of(part: Part) -> Kind:
         return Kind.CHIP  # an oscillator
     if found in (Kind.DIODE, Kind.TVS) and powered and pins > 4:
         return Kind.PROTECTION
+    if (
+        found is Kind.OTHER
+        and prefix == "L"
+        and pins > 2
+        and sum(pin.kind != "no_connect" for pin in part.pins) == 2
+    ):
+        return Kind.INDUCTOR  # the other pins only hold it
     if found is Kind.OTHER and pins == 2 and prefix in _TWO_PIN_PREFIX:
         found = _TWO_PIN_PREFIX[prefix]
     if found is Kind.OTHER and pins == 2:
@@ -389,10 +409,17 @@ def kind_of(part: Part) -> Kind:
         library.startswith("Display_") or (pins <= 18 and _DISPLAY.search(f"{symbol} {part.value}"))
     ):
         return Kind.MODULE
+    if (
+        found in (Kind.CHIP, Kind.OTHER, Kind.CONNECTOR, Kind.SWITCH)
+        and len(part.pins) > 1
+        and not any(pin.number for pin in part.pins)
+    ):
+        return Kind.MODULE  # a block in a wiring diagram
     is_board = (
         _BOARD.search(part.footprint)
         or _BOARD_TEXT.search(part.description)
         or _BOARD_MAKER.search(f"{symbol} {part.value}")
+        or _BOARD_LIBRARY.search(library)
     )
     if found is Kind.CHIP and is_board and not _RADIO_MODULE.search(symbol):
         return Kind.MODULE

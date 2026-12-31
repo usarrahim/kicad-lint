@@ -75,6 +75,13 @@ CHIP = "VDD:power_in GND:power_in SDA:bidirectional SCL:input ALERT:output"
         ("C1", "Device:C_Feedthrough", "1 2 3", Kind.FILTER),
         ("FL1", "Device:Filter_EMI_C", "1 2 3", Kind.FILTER),
         ("U1", "own:Pi_Pico", CHIP, Kind.MODULE),
+        ("U1", "own:rpi-cm4", CHIP, Kind.MODULE),
+        ("U1", "own:GY-BME280", CHIP, Kind.MODULE),
+        ("U1", "own:ARJM11C7-114-BA-EW2", CHIP, Kind.CONNECTOR),
+        ("U1", "own:HR911105A", "TD+ TD- RD+ RD- SHIELD", Kind.CONNECTOR),
+        ("U1", "own:ESP32_38PIN", " ".join(["VIN", *(f"P{n}" for n in range(29))]), Kind.MODULE),
+        ("K1", "own:Relay_Board", "VCC:power_in GND:power_in IN COM NO", Kind.MODULE),
+        ("L1", "own:12LRS334C", "1:input 1:output NC:no_connect NC:no_connect", Kind.INDUCTOR),
         ("U1", "own:NodeMCU_V3", CHIP, Kind.MODULE),
         ("U1", "own:MP1584", "IN+ IN- OUT+ OUT-", Kind.MODULE),
         ("U1", "own:TP4056", "IN+ IN- B+ B- OUT+ OUT-", Kind.MODULE),
@@ -95,6 +102,12 @@ def test_uses_the_description_of_unknown_symbols() -> None:
 
 def test_a_board_on_pin_headers_is_a_module() -> None:
     part = made("U3", "lib:MY_THING", pins=CHIP, footprint="Module:Breakout_2x8")
+    assert kind_of(part) is Kind.MODULE
+
+
+def test_a_block_without_pin_numbers_is_a_module() -> None:
+    part = made("U3", "lib:MY_THING", pins=CHIP)
+    part.pins[:] = [Pin(part, "", pin.name, pin.kind, pin.net) for pin in part.pins]
     assert kind_of(part) is Kind.MODULE
 
 

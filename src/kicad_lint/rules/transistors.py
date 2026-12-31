@@ -255,6 +255,8 @@ def wrong_transistor(circuit: Circuit) -> Iterator[Problem]:
     """The value names an N type and the symbol is a P type, or the other way round.
 
     An example is the value AO3400A at the symbol of a P-channel MOSFET. One of the two is wrong.
+    An NPN transistor in the symbol of an N-channel MOSFET is only an info, because base, emitter
+    and collector have the same places as gate, source and drain.
     """
     for part in circuit.of_kind(Kind.TRANSISTOR):
         known, drawn = transistors.by_name(part), transistors.symbol_side(part)
@@ -269,6 +271,7 @@ def wrong_transistor(circuit: Circuit) -> Iterator[Problem]:
                 f" {part.symbol_name} is another type.",
                 (part,),
                 fix="Correct the value or the symbol.",
+                severity=None if drawn and drawn != real else INFO,
                 evidence=known.source(1),
             )
 

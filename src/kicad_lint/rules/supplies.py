@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterator
 from difflib import SequenceMatcher
 
-from ..circuit import Circuit, Element
+from ..circuit import Circuit, Element, is_ground_pin
 from ..finding import Problem, Severity
 from ..kinds import Kind
 from ..model import Net, Part, Pin
@@ -36,8 +36,9 @@ _FEEDERS = (
     Kind.OTHER,
 )
 _OUTPUT_NAME = re.compile(
-    r"\+?-?V?O(?:UT)?(?:PUT)?_?\w{0,3}|SYS|VSYS|V?BATT?\+?|PMID|VBUS|V?REG\w*|LDO\w*|VDD_?SPI"
-    r"|VCC_?OUT|\+?\d{1,2}(?:V\d?|\.\dV)|\w*OUT"
+    r"\+?-?V?O(?:UT)?(?:PUT)?_?\w{0,3}|SYS|VSYS|V?BATT?\+?|PMID|VBUS|V?REG\w*|V?LDO\w*|VDD_?SPI"
+    r"|VCC_?(?:OUT|RF)|\+?\d{1,2}(?:V\d?|\.\dV)|\w*OUT"
+    r"|SRX"  # fuel gauges pass the battery current through
 )
 _SMART_LED = re.compile(r"WS28|SK68|SK98|APA10|NEOPIXEL|PL9823|XL-\d{4}RGBC", re.IGNORECASE)
 
@@ -73,6 +74,18 @@ def _brings_power(circuit: Circuit, net: Net) -> bool:
 
 # The input of a regulator inside a chip. The pins VDD, DVDD or GVDD of such a chip are outputs.
 _INNER_INPUT = re.compile(r"V?REG_?IN|P(?:VDD|VCC)\d?|VM[AB]?|VMOT|(?:CHG|DC|AC|USB)_?IN")
+_CONVERTER_PIN = re.compile(r"SW|LX|PH|PHASE|BST|BOOT")
+
+
+def _is_powered_by(pin: Pin) -> bool:
+    """Other pins through which a chip can get its power."""
+    name = clean(pin.name)
+    names = {clean(other.name) for other in pin.part.pins}
+    if name == "IN":
+        return any(_CONVERTER_PIN.fullmatch(other) for other in names)
+    if name in ("VBUS", "VBUS_IN"):  # a USB-C controller. Other chips only measure here.
+        return "CC1" in names and not any(_INNER_INPUT.fullmatch(other) for other in names)
+    return re.fullmatch(r"BIAS|V?BATT?", name) is not None
 
 
 @rule("no-supply", "Chip on a rail that nothing feeds", ERROR)
@@ -103,11 +116,7 @@ def no_supply(circuit: Circuit) -> Iterator[Problem]:
         pins = [pin for pin in circuit.supply_pins(part) if not circuit.is_ground(pin.net)]
         wired = [pin for pin in part.pins if not circuit.is_open(pin)]
         inner = [pin for pin in wired if _INNER_INPUT.fullmatch(clean(pin.name))]
-        others = [
-            pin
-            for pin in wired
-            if circuit.is_supply_pin(pin) or re.fullmatch(r"BIAS|V?BATT?", clean(pin.name))
-        ]
+        others = [pin for pin in wired if circuit.is_supply_pin(pin) or _is_powered_by(pin)]
         if any(is_fed(pin.net, part) for pin in (*pins, *inner, *others)):
             powered += 1
         elif pins:
@@ -207,10 +216,7 @@ def swapped_supply(circuit: Circuit) -> Iterator[Problem]:
     for part in circuit.of_kind(Kind.CHIP, Kind.MODULE):
         if id(part) in lifted:
             continue
-        grounds = [pin for pin in part.pins if is_ground(pin.name) and not circuit.is_open(pin)]
-        names = {clean(pin.name) for pin in part.pins}
-        if {"GND", "VS", "VSS"} <= names:  # the motor drivers of ST call the logic supply VSS
-            grounds = [pin for pin in grounds if clean(pin.name) != "VSS"]
+        grounds = [pin for pin in part.pins if is_ground_pin(pin) and not circuit.is_open(pin)]
         supplies = circuit.supply_pins(part)
         high = [p for p in grounds if circuit.is_supply(p.net) and not circuit.shorted_names(p.net)]
         low = [p for p in supplies if circuit.is_ground(p.net) and not circuit.shorted_names(p.net)]
@@ -335,6 +341,19 @@ def regulator_capacitors(circuit: Circuit) -> Iterator[Problem]:
         )
 
 
+# The CMOS timer needs no capacitor. Source: ICM7555/ICM7556 datasheet, 19-0481 Rev 3, page 8
+_NO_CAPACITOR = re.compile(r"ICM755[56]")
+
+
+def _is_pulled_down(circuit: Circuit, pin: Pin) -> bool:
+    """A supply pin that is not used: only a resistor holds it on ground."""
+    kinds = (Kind.RESISTOR, Kind.TEST_POINT)
+    others = [other for other in circuit.pins(pin.net) if other.part is not pin.part]
+    return any(
+        circuit.is_ground(e.other(pin.net)) for e in circuit.at(pin.net, Kind.RESISTOR)
+    ) and all(circuit.kind(other.part) in kinds for other in others)
+
+
 # Symbols for a simulation. People use pspice:CAP and the like also for real boards.
 _IDEAL_SOURCE = re.compile(r"[VI](?:DC|SIN|PULSE|EXP|PWL|AM|SFFM|TRNOISE|TRRANDOM|SOURCE)")
 
@@ -348,15 +367,21 @@ def missing_decoupling(circuit: Circuit) -> Iterator[Problem]:
     wrong data.
 
     The rule asks for one capacitor on the whole net and not for one at each pin, so it finds only
-    chips without any. Rails with a module on them are left out, because modules bring their own
-    capacitors. For LEDs with a controller inside, such as the WS2812B, it is an info.
+    chips without any. A capacitor on the other side of a jumper counts too. Rails with a module on
+    them and fewer than ten chips are left out, because modules bring their own capacitors. For
+    LEDs with a controller inside, such as the WS2812B, it is an info.
     """
     if any(_IDEAL_SOURCE.fullmatch(part.symbol_name) for part in circuit.parts):
         return  # a simulation
+
+    def passes(element: Element) -> bool:
+        """The capacitor may also sit in front of a jumper."""
+        return circuit.is_tie(element) or element.kind is Kind.JUMPER
+
     makers = {id(regulator.part) for regulator in circuit.regulators}
     bare: dict[int, list[Pin]] = defaultdict(list)
     for part in circuit.of_kind(Kind.CHIP):
-        if id(part) in makers:
+        if id(part) in makers or _NO_CAPACITOR.match(clean(part.value)):
             continue
         if {"VIN", "VOUT"} <= {clean(pin.name).rstrip("12") for pin in part.pins}:
             continue  # load switches and ideal diodes sit in the supply line
@@ -370,10 +395,14 @@ def missing_decoupling(circuit: Circuit) -> Iterator[Problem]:
                 continue  # an unused bank of an FPGA
             if any(e.value and e.value < 1e-6 for e in circuit.at(net, Kind.INDUCTOR)):
                 continue  # the output of a radio amplifier gets its supply through a coil
-            group = circuit.tied(net)
+            if _is_pulled_down(circuit, pin):
+                continue
+            group = circuit.reach(net, passes, stop_at_rails=False)
             if circuit.capacitors_to_ground(group, part):
                 continue
-            if any(circuit.kind(p.part) is Kind.MODULE for member in group for p in member.pins):
+            parts = {id(p.part): p.part for member in group for p in member.pins}
+            chips = sum(1 for other in parts.values() if circuit.kind(other) is Kind.CHIP)
+            if chips < 10 and any(circuit.kind(p) is Kind.MODULE for p in parts.values()):
                 continue  # boards such as an Arduino bring their own capacitors
             bare[id(net)].append(pin)
     groups: dict[tuple[int, ...], list[list[Pin]]] = defaultdict(list)
@@ -447,7 +476,7 @@ def split_ground(circuit: Circuit) -> Iterator[Problem]:
             name = clean(pin.name)
             # Lattice wants the ground of the PLL to be connected inside the chip only. A slash
             # means that the pin can be something else.
-            if is_ground(name) and circuit.is_ground(pin.net) and not re.search(r"PLL|/", name):
+            if is_ground_pin(pin) and circuit.is_ground(pin.net) and not re.search(r"PLL|/", name):
                 pins.setdefault(group(pin.net), pin)
         key = tuple(sorted(pins))
         if len(pins) < 2 or key in told:

@@ -490,6 +490,22 @@ def _text(part: Part) -> str:
     return f"{part.symbol_name} {part.value} {part.description}"
 
 
+_COIL = re.compile(r"A[12]|.*COIL.*")
+_CONTACT = re.compile(r"COM\d?|N[OC]\d?|[1-9][124]")
+_CLAMPS = (Kind.DIODE, Kind.ZENER, Kind.TVS, Kind.LED)
+
+
+def _is_clamped(circuit: Circuit, part: Part) -> bool:
+    """Whether a diode joins two pins of a relay, so one of them is at the coil."""
+    own = {id(net) for pin in part.pins for net in circuit.tied(pin.net)}
+    return any(
+        id(e.other(net)) in own
+        for pin in part.pins
+        for net in circuit.tied(pin.net)
+        for e in circuit.at(net, *_CLAMPS)
+    )
+
+
 @rule("flyback-diode", "Coil switched without a flyback diode", WARNING)
 def flyback_diode(circuit: Circuit) -> Iterator[Problem]:
     """A transistor switches a relay or a motor, and no diode takes over the current when it turns
@@ -500,9 +516,12 @@ def flyback_diode(circuit: Circuit) -> Iterator[Problem]:
     current fade away.
     """
     for part in circuit.of_kind(Kind.RELAY, Kind.MOTOR):
-        for pin in part.pins:
+        if circuit.kind(part) is Kind.RELAY and _is_clamped(circuit, part):
+            continue
+        coil = [p for p in part.pins if any(_COIL.fullmatch(clean(t)) for t in (p.name, p.number))]
+        for pin in coil or part.pins:
             net = pin.net
-            if circuit.is_rail(net):
+            if circuit.is_rail(net) or _CONTACT.fullmatch(clean(pin.name) or pin.number):
                 continue
             switches = [
                 other
@@ -513,9 +532,7 @@ def flyback_diode(circuit: Circuit) -> Iterator[Problem]:
             fed = any(circuit.is_supply(p.net) for p in part.pins)
             if not switches or not fed:
                 continue
-            if any(
-                circuit.at(n, Kind.DIODE, Kind.ZENER, Kind.TVS, Kind.LED) for n in circuit.tied(net)
-            ):
+            if any(circuit.at(n, *_CLAMPS) for n in circuit.tied(net)):
                 continue
             if any(
                 circuit.kind(p.part) in (Kind.PROTECTION, Kind.VARISTOR) for p in circuit.pins(net)

@@ -2040,6 +2040,148 @@ SPECIAL: list[tuple[str, str, str | None, str, str]] = [
         SUPPLY + "J2 Conn_01x02 1=OUT 2=GND\nQ1 AO3401A@SOT-23 G=GND S=OUT D=+3V3\n"
         "U2 SHT31 VDD=+3V3 VSS=GND",
     ),
+    (
+        "no-supply",
+        "fed by the LDO of another chip",
+        None,
+        "",
+        SUPPLY + "U3 AXP192 VIN=+5V VLDO3=$own GND=GND\nC3 1uF $own GND\nU2 SHT31 VDD=$own GND=GND",
+    ),
+    (
+        "no-supply",
+        "converter that is fed at IN",
+        None,
+        "",
+        SUPPLY + "U2 TPS5430 IN=+5V SW=$sw BOOT=$b VCC:power_in=$own GND=GND\nC3 1uF $own GND\n"
+        "L1 10uH $sw OUT",
+    ),
+    (
+        "missing-decoupling",
+        "capacitor in front of a jumper",
+        None,
+        "",
+        SUPPLY + "JP1 on +3V3 $vdd\nU2 SHT31 VDD=$vdd GND=GND",
+    ),
+    (
+        "missing-decoupling",
+        "timer that needs no capacitor",
+        None,
+        "",
+        "J1 Conn_01x02 1=+5V 2=GND\nU1 ICM7555 VCC=+5V GND=GND OUT=A",
+    ),
+    (
+        "missing-decoupling",
+        "unused supply pin with a resistor to ground",
+        None,
+        "",
+        SUPPLY + "U2 IN100 VDD=+3V3 VDDQ=$q GND=GND\nR1 10k $q GND",
+    ),
+    (
+        "missing-decoupling",
+        "ten chips on the rail of a module",
+        "warning",
+        "No capacitor from +3V3",
+        "J1 Conn_01x02 1=+3V3 2=GND\nA1 MCU_Module:Arduino_Nano +3V3=+3V3 GND=GND\n"
+        + "".join(f"U{n} SHT31 VDD=+3V3 GND=GND\n" for n in range(1, 11)),
+    ),
+    (
+        "split-ground",
+        "motor driver with a logic supply called VSS",
+        None,
+        "",
+        SUPPLY + "U2 L297 VS=+5V VSS=VSS GND=GND\nJ2 Conn_01x02 1=VSS 2=GND\nC3 100nF VSS GND",
+    ),
+    (
+        "wrong-pinout",
+        "LM395 with the emitter in the middle",
+        None,
+        "",
+        LAMP + "Q1 LM395P@TO-220-3_Vertical B=$b E=GND C=$load",
+    ),
+    (
+        "wrong-pinout",
+        "radio transistor in SOT-89",
+        None,
+        "",
+        LAMP + "Q1 RD02LUS2@SOT-89-3 G=PWM S=GND D=$load",
+    ),
+    (
+        "bootstrap-capacitor",
+        "converter with the capacitor inside",
+        None,
+        "",
+        buck("MPM3610", "BST=$boot"),
+    ),
+    (
+        "feedback-divider",
+        "diode behind the output",
+        None,
+        "",
+        buck("TPS54202", "BOOT=$boot", below="12.1k") + "C3 100nF $boot $sw\nD1 SS34 +5V $out\n"
+        "C9 10uF $out GND",
+    ),
+    (
+        "flyback-diode",
+        "contact of a relay",
+        None,
+        "",
+        MCU.format("PA0=PWM") + "Q1 Q_NMOS_GSD G=PWM S=GND D=$lamp\nR1 10k PWM GND\n"
+        "K1 Relay:G5V-1 A1=+5V A2=$coil COM=+5V NO=$lamp\nD1 1N4148 $coil +5V\n"
+        "Q2 Q_NMOS_GSD G=PWM S=GND D=$coil",
+    ),
+    (
+        "i2c-pull-up",
+        "USB bridge with its own pull-ups",
+        None,
+        "",
+        SUPPLY
+        + "U2 CH341A VCC=+5V GND=GND SDA=SDA SCL=SCL\nU3 AT24C02 VCC=+5V GND=GND SDA=SDA SCL=SCL",
+    ),
+    (
+        "i2c-pull-up",
+        "Raspberry Pi with its own pull-ups",
+        None,
+        "",
+        SUPPLY + "J2 Connector:Raspberry_Pi_2_3 3V3=+3V3 GND=GND GPIO2/SDA1=SDA GPIO3/SCL1=SCL\n"
+        f"U2 SHT31 {SENSOR} SDA=SDA SCL=SCL\nU3 BME280 {SENSOR} SDA=SDA SCL=SCL",
+    ),
+    (
+        "open-drain",
+        "value of another part than the symbol",
+        None,
+        "",
+        SUPPLY + "U2 Comparator:LM393!TC75W57FU OUT:open_collector=A VCC=+3V3 GND=GND\n"
+        "U3 SHT31 VDD=+3V3 GND=GND ALERT:input=A",
+    ),
+    (
+        "floating-input",
+        "output that the symbol calls an input",
+        None,
+        "",
+        SUPPLY + "U2 74HC14 VCC=+3V3 GND=GND 1A:input=A 1Y:output=B 2Y:input=\nR1 10k A GND",
+    ),
+    (
+        "unusual-pin",
+        "open reset of an AVR",
+        None,
+        "",
+        SUPPLY + "U2 MCU_Microchip_ATmega:ATmega328P-A VCC=+5V GND=GND RESET/PC6=",
+    ),
+    (
+        "wrong-transistor",
+        "NPN transistor in the symbol of an N-channel MOSFET",
+        "info",
+        "SS8050 is an NPN transistor",
+        LAMP + "Q1 Transistor_FET:IRLML6244!SS8050 G=$b S=GND D=$load",
+    ),
+    (
+        "usb-c-cc",
+        "socket that delivers power",
+        None,
+        "",
+        USB_C.format("$1", "$2").replace("VBUS=+5V", "VBUS=VOUT1")
+        + "R1 10k $1 VOUT1\nR2 10k $2 VOUT1\nR3 64k VOUT1 GND",
+    ),
 ]
 
 
